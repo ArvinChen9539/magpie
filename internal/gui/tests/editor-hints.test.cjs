@@ -180,5 +180,39 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the page scrolls sideways");
       assert.deepEqual(errors, []);
     });
+
+    test(`${engine} ${lang} ${width}: routing group options explain themselves without being selected`, async (t) => {
+      const { page, errors } = await open(t, "groups");
+      const edit = await page.evaluate(() => t("Edit"));
+      await page.locator(".rt-group").getByRole("button", { name: edit, exact: true }).click();
+      const advanced = page.locator(".rt-gedit .rt-gadv");
+      if (!(await advanced.evaluate((fold) => fold.open))) await advanced.locator(":scope > summary").click();
+      const card = page.locator(".set-hint.on");
+      const cases = [
+        ["rotate", "In turn: each message you send goes to the next member's account or key, round the list; the agent's tool calls for it stay on the same one. A move costs some prompt cache; with Stays on Session, a whole conversation stays on one instead."],
+        ["session", "A conversation stays with the account or key that answered it for the whole session, while it can answer."],
+      ];
+      for (const [id, message] of cases) {
+        const option = advanced.locator(`button[data-seg="${id}"]`);
+        const expected = await page.evaluate((text) => t(text), message);
+        await page.mouse.move(1, 1);
+        await option.evaluate((button) => button.scrollIntoView({ block: "center", behavior: "instant" }));
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        if (width === 1100) await option.hover();
+        else await option.dispatchEvent("pointerover", { pointerType: "mouse" });
+        await card.waitFor({ timeout: 3000 }).catch(() => assert.fail(`${id}: no option hint on hover`));
+        assert.equal(await card.textContent(), expected, `${id}: hover shows the option's own explanation`);
+        assert.equal(await option.getAttribute("aria-pressed"), "false");
+        await page.locator("body").dispatchEvent("pointerover", { pointerType: "mouse" });
+        await page.locator(".set-hint").waitFor({ state: "hidden" });
+        await page.keyboard.press("Tab");
+        await option.focus();
+        await card.waitFor({ timeout: 3000 }).catch(() => assert.fail(`${id}: no option hint on keyboard focus`));
+        assert.equal(await card.textContent(), expected, `${id}: focus shows the option's own explanation`);
+        assert.equal(await option.getAttribute("aria-pressed"), "false");
+        await option.blur();
+      }
+      assert.deepEqual(errors, []);
+    });
   }
 }

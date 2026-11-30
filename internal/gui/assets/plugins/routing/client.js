@@ -9309,13 +9309,23 @@ function routingPage(part) {
     advIn.append(el("label", "", t("Model lists")), listW);
 
     const gHint = (v) => GROUP_HINT[v] ? t(GROUP_HINT[v]) : MODES[v] || !v ? t(GROUP_HINT[""]) : modeOf(v)[1];
-    const rHint = el("div", "hint", gHint(d.routing));
+    const rHint = el("div", "hint expl", gHint(d.routing));
     // In turn drawn under its words, as Stays has it (app.js drawRotFig)
     const rFig = el("div", "rot-wrap");
     const drawFig = () => drawRotFig(rFig, d.routing === "rotate", d.affinity || "");
     drawFig();
-    const rw = el("div");
-    rw.append(routingSegs(withJS(GROUP_ROUTE_OPTS, d.routing).map(([id, n, js]) => [id, t(n), , js]), d.routing, (v) => { d.routing = v; rHint.textContent = gHint(v); drawFig(); draw(); drawRules(); drawSink(); }), rHint, rFig);
+    const rw = el("div", "hint-row"), rText = el("div", "txt");
+    rText.append(rHint);
+    const routeOptions = withJS(GROUP_ROUTE_OPTS, d.routing);
+    const routePick = routingSegs(routeOptions.map(([id, name, js]) => [id, t(name), , js]), d.routing, (value) => {
+      d.routing = value;
+      rHint.textContent = gHint(value);
+      drawFig();
+      draw();
+      drawRules();
+      drawSink();
+    });
+    rw.append(segsSay(routePick, routeOptions.map(([id]) => gHint(id))), rText, rFig);
     rw.append(el("div", "hint", t(GROUP_NEST)));
     advIn.append(el("label", "", t("Routing")), rw);
     // one rate limited with quota left: its place, or the back
@@ -9454,9 +9464,16 @@ function routingPage(part) {
     };
     cmpW.append(cmpIn, cmpHint);
     advIn.append(el("label", "", t("Compact at")), cmpW);
-    const aHint = el("div", "hint", t(AFF_HINT[d.affinity] || AFF_HINT[""]));
-    const aw = el("div");
-    aw.append(segs(AFF_OPTS.map(([id, n]) => [id, t(n)]), d.affinity, (v) => { d.affinity = v; aHint.textContent = t(AFF_HINT[v] || AFF_HINT[""]); drawFig(); }), aHint);
+    const staysHint = (value) => t(AFF_HINT[value] || AFF_HINT[""]);
+    const aHint = el("div", "hint expl", staysHint(d.affinity));
+    const aw = el("div", "hint-row"), aText = el("div", "txt");
+    aText.append(aHint);
+    const staysPick = segs(AFF_OPTS.map(([id, name]) => [id, t(name)]), d.affinity, (value) => {
+      d.affinity = value;
+      aHint.textContent = staysHint(value);
+      drawFig();
+    });
+    aw.append(segsSay(staysPick, AFF_OPTS.map(([id]) => staysHint(id))), aText);
     advIn.append(el("label", "", t("Stays")), aw);
     // which gateway keys may use it, and masking: set by few, so under
     // Advanced with the rest (the owner, 11-12)

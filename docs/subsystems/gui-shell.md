@@ -1087,6 +1087,9 @@ The page's New group goes through `newGroup`, which asks before replacing a
 dirty group draft; Cancel retains the draft and Discard opens the new editor.
 `newGroupWith` applies the same guard when creating a group from a model and
 waits for `show("groups")` to accept navigation before creating its draft.
+The group editor's Routing and Stays pickers show the pointed or focused
+option's own explanation in the shared settings hint card. On touch screens
+the selected option's explanation stays inline (`editor-hints.test.cjs`).
 Live, the Routing page's card (its head, story and context window) tells of
 one request, `cur`, chosen by `told()` in `plugins/routing/client.js`: it
 stays on the request it tells of until that one is done, then goes to the
