@@ -1252,13 +1252,17 @@ no regex lookbehind, v flag or modifiers, class static block, decorator,
 import attributes or `using`, in a literal or `new RegExp("…")`; no built-in
 newer than 15.0 (`.at`, `findLast`, `structuredClone`, `Object.hasOwn`,
 `toSorted`, Set methods, `Object.groupBy`, `Promise.withResolvers` …) unless
-`compat.js`, loaded before the rest, fills it in; the styles no `:has()`, no
-`:focus-visible` in a list with other selectors, no nesting or dvh units, and
-container queries, `subgrid` columns and a `color-mix()` custom property
-only with an `@supports not (…)` fallback in the same file. Then, in WebKit
+`compat.js`, loaded before the rest, fills it in. Then, in WebKit
 with those built-ins deleted, the panel's tabs and the window's pages are
 drawn with no page error. It cannot run an old engine, so syntax is judged
 by the parse, not by running it.
+
+`old-webkit-css.test.cjs` checks every style under `assets/`, including
+built-in plugin styles, without Playwright. CI runs it with the other GUI
+guards. It checks unguarded `:has()`, mixed `:focus-visible` selector
+lists, missing fallbacks for `:not(:focus-visible)`, nesting, dynamic
+viewport units, container queries, `subgrid` columns and custom properties
+that use `color-mix()`.
 
 `add-button.test.cjs` keeps the Providers page's "Add provider" at the
 view's foot over a long list, at the top and at the end alike; one click
@@ -2583,7 +2587,7 @@ The empty allowance fixture completes after usage totals render, so both pages
 compare the same completed API state rather than a loading-order difference.
 
 ```sh
-node --test internal/gui/tests/mobile-web.test.cjs internal/gui/tests/old-webkit.test.cjs
+node --test internal/gui/tests/mobile-web.test.cjs internal/gui/tests/old-webkit*.test.cjs
 ```
 
 `phone-no-sideways.test.cjs` (#4943) opens every top-level view, Usage's four

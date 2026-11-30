@@ -5422,7 +5422,10 @@ function renderPickerRail() {
       b.onclick = () => { hideRailTip(); switchPickerGroup(id); };
       b.onpointerenter = () => showRailTip(b, false);
       b.onpointerleave = hideRailTip;
-      b.onfocus = () => { if (b.matches(":focus-visible")) showRailTip(b, true); };
+      b.onfocus = () => {
+        try { if (!b.matches(":focus-visible")) return; } catch {}
+        showRailTip(b, true);
+      };
       b.onblur = hideRailTip;
       rail.append(b);
     };
@@ -7416,7 +7419,11 @@ function renderAdd() {
       // a new one's tile keeps a dot until opened (partnerTile)
       newPartnerTiles ??= new Set();
       for (const p of partners) if (p.new && !p.added) newPartnerTiles.add(p.id);
-      for (const pr of partners) grid.append(partnerTile(pr));
+      for (const pr of partners) {
+        const tile = partnerTile(pr);
+        if (tile.classList.contains("two")) grid.classList.add("with-taglines");
+        grid.append(tile);
+      }
       partnersCounted ??= new Set();
       const fresh = partners.filter((p) => !partnersCounted.has(p.id));
       for (const p of fresh) partnersCounted.add(p.id);
@@ -18175,6 +18182,7 @@ function panelQuotaCard(q, first = false) {
     return card;
   }
   const ws = fam.slice(0, fam.some((w) => w.members) ? Math.max(4, fam.filter((w) => w.members).length) : 3);
+  if (ws.length > 5) card.classList.add("rings-below");
   // when the windows begun start again: the first bare, the others by name
   const begun = ws.filter((w) => w.resetsAt && w.used > 0);
   const say = el("span", "pq-say", begun.length

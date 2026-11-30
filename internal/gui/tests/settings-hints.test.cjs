@@ -107,6 +107,17 @@ for (const engine of engines) {
         await page.waitForFunction((e) => { const b = e.getBoundingClientRect(); return b.height > 4 && b.width > 4; }, await hint.elementHandle());
         await hint.evaluate((e) => e.querySelector("a").remove());
         await page.waitForFunction((e) => e.getBoundingClientRect().height <= 4, await hint.elementHandle());
+        await hint.evaluate((line) => {
+          const warning = document.createElement("span");
+          warning.className = "warn";
+          warning.textContent = "Notifications are unavailable";
+          line.append(warning);
+        });
+        await page.waitForFunction((line) => line.classList.contains("acts"), await hint.elementHandle());
+        assert.equal(await hint.evaluate(inSight), true, "a warning added after render stays in sight");
+        await hint.evaluate((line) => line.querySelector(".warn").remove());
+        await page.waitForFunction((line) => !line.classList.contains("acts"), await hint.elementHandle());
+        assert.equal(await hint.evaluate(inSight), false, "ordinary help is clipped again when the warning clears");
 
         // the pointer resting on the row: a card with the whole line, and
         // nothing moves

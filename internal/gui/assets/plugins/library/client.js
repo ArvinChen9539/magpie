@@ -3109,6 +3109,7 @@ magpie.plugin("library", (ctx) => {
     const b = tag(t("In {plugin}", { plugin: x.bundle }), "lib-bundle",
       t("Comes with the Claude plugin {plugin}. Changing the plugin's agents, or turning it off and on, gives this to the plugin's agents again.", { plugin: x.bundle }));
     if (kind) {
+      nm.classList.add("lib-tagged-name");
       b.classList.add("link");
       b.dataset.bundle = x.bundle;
       b.onclick = (e) => { e.stopPropagation(); bundleOnly[kind] = x.bundle; render(); };
@@ -3314,6 +3315,11 @@ magpie.plugin("library", (ctx) => {
     return list;
   }
 
+  function hubBlock(...parts) {
+    parts[parts.length - 1].classList.add("lib-hub-end");
+    return parts;
+  }
+
   // The MCP hub (#2679): magpie as each agent's one MCP server, handing
   // each call on to the library's servers ticked for it, and one address
   // for any other app with every server in the library. A switch, off
@@ -3344,7 +3350,7 @@ magpie.plugin("library", (ctx) => {
     // router, which is what sees the calls
     list.append(row, callsRow());
     const out = [list];
-    if (!lib.mcpHub) return out;
+    if (!lib.mcpHub) return hubBlock(list);
     // the one address any other app connects at
     const at = el("div", "row lib-row lib-hubat");
     const aw = el("div", "who");
@@ -3383,7 +3389,7 @@ magpie.plugin("library", (ctx) => {
       p.dataset.why = "found";
       out.push(p);
     }
-    return out;
+    return hubBlock(...out);
   }
   // What the router says of itself to the agents (packinggoodsllc_07668 on
   // Discord: one magpie in China and one in Los Angeles serve the same
@@ -4223,7 +4229,10 @@ magpie.plugin("library", (ctx) => {
     else if (s.local) nm.append(tag(t("Not synced"), "lib-local", s.bridge ? bridgedWhy() : t("Sync never carries it to your other computers")));
     // through the hub or each agent's own entry (#4382), said on every
     // row while the hub is on and turned from there (MetalHqa on X)
-    if (lib.mcpHub && !agentless() && !picking) nm.append(routeTag(s));
+    if (lib.mcpHub && !agentless() && !picking) {
+      nm.classList.add("lib-tagged-name");
+      nm.append(routeTag(s));
+    }
     // its status beside the name, not in it: the name is still the name
     who.classList.add("lib-srvwho");
     who.append(nm, healthEl(s.name));
@@ -7028,7 +7037,11 @@ magpie.plugin("library", (ctx) => {
       // with no skill in the library there is no heading above for the
       // agent pick, and this list is every agent's skills in one (MetalHqa
       // on X found no pick): it sits here instead
-      if (!lib.skills.length && all.length > 1) rh.append(skillAgentPick(all));
+      if (!lib.skills.length && all.length > 1) {
+        const pick = skillAgentPick(all);
+        rh.classList.toggle("with-agent", !pick.hidden);
+        rh.append(pick);
+      }
       rh.append(el("span", "grow"), el("span", "note", t("not in the library — bring one in to give it to the others")));
       // every one at once, rather than a click for each
       if (found.length > 1) {
@@ -8933,7 +8946,7 @@ magpie.plugin("library", (ctx) => {
     row.append(glyph(GLYPH.down), who, toggle(!!lib.autoUpdateSkills, t("Update by themselves"), (on) =>
       change("skills/auto-update", { on }, on ? (res) => [updatedSaid(res), t("Skills update by themselves now")].filter(Boolean).join(" · ") : t("Skills wait for you to update them now"))));
     list.append(row);
-    return [list];
+    return hubBlock(list);
   }
 
   // The skill router: each agent is given one skill, magpie-skills, whose
@@ -8958,7 +8971,7 @@ magpie.plugin("library", (ctx) => {
         : t("The agents are given each skill again — restart them to use it"))));
     list.append(row);
     const out = [list];
-    if (!lib.skillRouter) return out;
+    if (!lib.skillRouter) return hubBlock(list);
     const names = (why) => skillAgents().filter((a) => !a.gone && a.skillRouter === why).map((a) => a.name).join(", ");
     const why = [
       ["copies", "{agents} gets copies of its skills, so it keeps each skill of its own."],
@@ -8999,7 +9012,7 @@ magpie.plugin("library", (ctx) => {
       p.dataset.why = "unnamed";
       out.push(p);
     }
-    return out;
+    return hubBlock(...out);
   }
 
   // An agent's way in the sheet, with why it gets copies when it didn't
@@ -9675,6 +9688,7 @@ magpie.plugin("library", (ctx) => {
       hereLine = el("div", "lib-hereline");
       hereLine.append(b);
     }
+    if (nm.querySelector(":scope > .lib-tag.link")) nm.classList.add("lib-tagged-name");
     who.append(nm);
     if (hereLine) who.append(hereLine);
     const sub = el("div", "sub", s.missing ? t("Its folder is gone from the library") : s.description || "");

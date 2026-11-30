@@ -159,7 +159,8 @@
 .msk-vals { overflow: hidden; }
 .msk-vrow { display: flex; align-items: center; gap: 12px; width: 100%; height: 38px; padding: 0 12px; border: 0; background: none; color: var(--fg); font: inherit; font-size: 12.5px; text-align: left; cursor: default; outline: none; }
 .msk-vrow + .msk-vrow { border-top: 1px solid var(--line); }
-.msk-vrow:hover, .msk-vrow:focus-visible { background: var(--pill); }
+.msk-vrow:hover { background: var(--pill); }
+.msk-vrow:focus-visible { background: var(--pill); }
 .msk-vrow .i { flex: none; width: 16px; font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .msk-vrow .sh { flex: 0 1 150px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--code); font-size: 12px; }
 .msk-vrow .k { flex: 0 1 130px; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; color: var(--fg-2); }
@@ -222,7 +223,13 @@ body.window .msk-onebar::before { inset: -6px calc(var(--bar, 0px) - 16px) -6px 
 .msk-text { padding: 9px 12px; font-family: var(--code); font-size: 12px; line-height: 1.75; color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .msk-gap { color: var(--faint); }
 .msk-ph, .msk-orig { --k: var(--accent); padding: 1px 4px; border-radius: 4px; font: inherit; color: var(--fg); background: color-mix(in srgb, var(--k) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 30%, transparent); outline: none; cursor: default; transition: opacity .15s, box-shadow .15s; }
-.msk-ph:hover, .msk-ph:focus-visible, .msk-orig:hover, .msk-orig:focus-visible { background: color-mix(in srgb, var(--k) 26%, transparent); }
+.msk-ph:hover, .msk-orig:hover { background: color-mix(in srgb, var(--k) 26%, transparent); }
+.msk-ph:focus-visible, .msk-orig:focus-visible { background: color-mix(in srgb, var(--k) 26%, transparent); }
+@supports not (color: color-mix(in srgb, red 50%, blue)) {
+  .msk-ph { background: var(--accent-soft); }
+  .msk-ph:hover, .msk-orig:hover { background: var(--pill-hover); }
+  .msk-ph:focus-visible, .msk-orig:focus-visible { background: var(--pill-hover); }
+}
 .msk-ph.acts, .msk-orig.acts { cursor: pointer; }
 .msk-orig { background: transparent; box-shadow: inset 0 -1.5px 0 var(--k); border-radius: 2px; }
 .msk-orig.gone { color: var(--faint); }
@@ -388,6 +395,23 @@ body.window .msk-onebar::before { inset: -6px calc(var(--bar, 0px) - 16px) -6px 
 .xq-steps button.on { background: var(--accent-soft); font-weight: 600; color: var(--accent); }
 .xq-steps button.done { color: var(--fg-2); }
 @container (max-width: 560px) { .xq-steps { display: none; } .md-len { display: none; } }
+@supports not (container-type: inline-size) {
+  :where(#view-masking.max760) .msk-onegrid { grid-template-columns: minmax(0, 1fr); }
+  :where(#view-masking.max760) .msk-steps { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); row-gap: 12px; }
+  :where(#view-masking.max760) .msk-steps li + li::before { display: none; }
+  :where(#view-masking.max780) .msk-band { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  :where(#view-masking.max780) .mo-flow { grid-template-columns: fit-content(150px) minmax(80px, 1fr) fit-content(150px); }
+  :where(#view-masking.max640) .mo-flow { grid-template-columns: fit-content(120px) minmax(48px, 1fr) fit-content(120px); gap: 4px; }
+  :where(#view-masking.max640) :is(.msk-model, .msk-kind:not(:first-child), .msk-kind.more) { display: none; }
+  :where(#view-masking.max640) .msk-msgs.both .msk-mbody, :where(#view-masking.max640) .msk-cols { grid-template-columns: minmax(0, 1fr); }
+  :where(#view-masking.max640) .msk-cols span:last-child { display: none; }
+  :where(#view-masking.max640) .msk-msgs.both .msk-text + .msk-text { border-left: 0; border-top: 1px solid var(--line); }
+  :where(#view-masking.max640) .msk-vrow :is(.by, .bar) { display: none; }
+  :where(#view-masking.max560) :is(.xq-steps, .md-len) { display: none; }
+}
+@supports not selector(:focus-visible) {
+  .msk-ph:focus, .msk-orig:focus, .md-row:focus, .xq-play:focus, .xq-steps button:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
 /* Masked words as dots until Show (plugins/redact/settings.js) */
 #redactList input.words.words-hidden { -webkit-text-security: disc; }
 #redactList .redact-eye { flex: none; }

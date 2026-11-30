@@ -794,7 +794,12 @@ magpie.plugin("sessions", (ctx) => {
     }
     const prov = providerBar();
     if (prov) box.append(prov);
-    box.append(selectBar(), el("div", "sm-tree"));
+    const tree = el("div", "sm-tree");
+    if (treeWidthObserver) {
+      treeWidthObserver.disconnect();
+      treeWidthObserver.observe(tree);
+    }
+    box.append(selectBar(), tree);
     queueMicrotask(redrawList);
     return box;
   }
@@ -1000,6 +1005,14 @@ magpie.plugin("sessions", (ctx) => {
     const [cwd] = cwds;
     return all.filter((s) => groupOf(s) === cwd).every((s) => set.has(s.id)) ? cwd : undefined;
   }
+
+  const treeWidthObserver = CSS.supports("container-type: inline-size") ? null : new ResizeObserver(([{ target, contentRect }]) => {
+    requestAnimationFrame(() => {
+      target.classList.toggle("max700", contentRect.width <= 700);
+      target.classList.toggle("max600", contentRect.width <= 600);
+      target.classList.toggle("under620", contentRect.width < 620);
+    });
+  });
 
   function redrawList() {
     const tree = page.querySelector(".sm-tree");

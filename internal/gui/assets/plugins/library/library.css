@@ -66,7 +66,7 @@ body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; }
    same room under it, before the card that follows: a .list has no margin,
    so the install card sat on the router's (the owner, 11-23). The room
    goes under the router's last piece, its row or the last why under it */
-.lib-hublist:not(:has(+ .lib-hub-why)), .lib-hub-why:not(:has(+ .lib-hub-why)) { margin-bottom: 16px; }
+.lib-hublist.lib-hub-end, .lib-hub-why.lib-hub-end { margin-bottom: 16px; }
 .lib-hub .lib-switch { align-self: center; }
 /* its switch stays beside its text in a narrow window, as a setting's does */
 .lib-list .row.lib-hub { flex-wrap: nowrap; }
@@ -112,7 +112,7 @@ body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; }
    middle, so the box says its own */
 .editor.lib-hubsheet label.lib-hubsearch { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 7px; background: var(--pill); color: var(--muted); text-align: left; font-size: 13px; }
 .editor.lib-hubsheet .lib-hubsearch input { flex: 1; min-width: 0; height: 100%; min-height: 0; margin: 0; border: 0; padding: 0; background: transparent; font: inherit; font-size: 13px; color: var(--fg); outline: none; box-shadow: none; }
-.lib-hubsheet .lib-hubsearch input:is(:focus, :focus-visible) { border: 0; box-shadow: none; outline: none; }
+.lib-hubsheet .lib-hubsearch input:focus { border: 0; box-shadow: none; outline: none; }
 .lib-hubsearch input::-webkit-search-cancel-button { -webkit-appearance: none; }
 .lib-hubsearch:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 /* a group: a quiet heading, its count, a fold; then its inset list */
@@ -252,7 +252,7 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-row .name .lib-tag { height: 17px; padding: 0 6px; margin-left: 7px; font-size: 10.5px; font-weight: 500; vertical-align: 1px; }
 /* a tag that can be clicked wraps under a long name instead of being cut off
    by its ellipsis, where a narrow window or a long translation needs it */
-.lib-row .name:has(> .lib-tag.link) { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
+.lib-row .name.lib-tagged-name { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
 .lib-tag.lib-new { color: var(--accent); background: var(--accent-soft); }
 .lib-tag.lib-new::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .lib-tag.lib-new.link { cursor: pointer; }
@@ -269,7 +269,6 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-tag.lib-route.lib-direct { color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 @media (hover: hover) and (pointer: fine) { .lib-tag.lib-route:hover { color: var(--fg); } }
 .lib-tag.lib-route:active { transform: scale(.97); }
-.lib-row .name:has(> .lib-tag.lib-route) { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
 .lib-tag.lib-signed { color: var(--green); background: var(--green-soft); }
 .lib-tag.lib-signed::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 
@@ -788,12 +787,12 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-skillagent .ic { width: 13px; height: 13px; }
 /* on In your agents' heading (no skill in the library): whole, and the
    heading takes a second line before the pick is cut to "All…" */
-#view-library .row-head.lib-foundhead:has(> .lib-skillagent:not([hidden])) { flex-wrap: wrap; row-gap: 6px; padding-block: 1px; }
-#view-library .row-head.lib-foundhead > .lib-skillagent, #view-library .row-head.lib-foundhead:has(> .lib-skillagent:not([hidden])) > .label { flex: none; }
+#view-library .row-head.lib-foundhead.with-agent { flex-wrap: wrap; row-gap: 6px; padding-block: 1px; }
+#view-library .row-head.lib-foundhead > .lib-skillagent, #view-library .row-head.lib-foundhead.with-agent > .label { flex: none; }
 /* the note takes what room is left, and never pushes the buttons down */
-#view-library .row-head.lib-foundhead:has(> .lib-skillagent:not([hidden])) > .note { flex: 1 1 0; text-align: right; }
+#view-library .row-head.lib-foundhead.with-agent > .note { flex: 1 1 0; text-align: right; }
 /* in a narrow window it would show a letter or two: none */
-@media (max-width: 640px) { #view-library .row-head.lib-foundhead:has(> .lib-skillagent:not([hidden])) > .note { display: none; } }
+@media (max-width: 640px) { #view-library .row-head.lib-foundhead.with-agent > .note { display: none; } }
 /* its menu: each agent's icon, its count at the end (as Sessions' agent menu) */
 .pop.proto-menu.lib-agentmenu { width: min(260px, calc(100vw - 16px)); max-height: min(360px, 70vh); overflow-y: auto; }
 .lib-agentmenu .pm-item { align-items: center; }

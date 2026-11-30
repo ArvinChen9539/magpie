@@ -13,6 +13,7 @@
 // back), reload (Refresh in the sidebar), leave, and focus (a masked
 // call's badge opens its request).
 magpie.plugin("redact", (ctx) => {
+  let widthObserver;
   ctx.slots.add("page", {
     key: "masking",
     title: "Masking",
@@ -30,6 +31,15 @@ magpie.plugin("redact", (ctx) => {
   <section class="msk-list" id="maskList"></section>
   <section class="msk-one" id="maskOne" hidden></section>
 `,
+    mount(main) {
+      if (CSS.supports("container-type: inline-size")) return;
+      widthObserver ??= new ResizeObserver(([{ target, contentRect }]) => {
+        requestAnimationFrame(() => {
+          for (const width of [780, 760, 640, 560]) target.classList.toggle(`max${width}`, contentRect.width <= width);
+        });
+      });
+      widthObserver.observe(main);
+    },
     open() { return maskPageOpen(); },
     refresh(again) { return maskPageLoad(again); },
     reload() { return maskPageLoad(true); },

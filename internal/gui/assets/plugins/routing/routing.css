@@ -633,7 +633,7 @@ button.rt-session { cursor: pointer; }
    the flow, not absolute: Chromium put an absolute bar of a row in a
    column's unbroken block (.rt-lead) over the row above it */
 .rt-act .bar { height: 2px; margin: 2px 0 -4px; }
-.rt-act:has(> .bar) { padding-bottom: 8px; }
+.rt-act.with-bar { padding-bottom: 8px; }
 /* a provider's keys summed up in one row (#1319), opened to each */
 .rt-act.rt-keys { cursor: pointer; user-select: none; }
 .rt-act.rt-keys .chev { display: inline-flex; align-self: center; margin-left: auto; color: var(--muted); transition: transform .2s; }
@@ -787,6 +787,9 @@ button.rt-session { cursor: pointer; }
    hiding its overflow, so the bar can stick. */
 .list.rt-groups { overflow: hidden; overflow: clip; }
 .rt-groups > .rt-gedit { --ged-bg: color-mix(in srgb, var(--accent) 4%, var(--card)); background: var(--ged-bg); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }
+@supports not (color: color-mix(in srgb, red 50%, blue)) {
+  .rt-groups > .rt-gedit { --ged-bg: var(--card); box-shadow: inset 0 0 0 1.5px var(--line); }
+}
 .rt-groups > .rt-gedit:first-child { border-radius: 11px 11px 0 0; }
 .rt-groups > .rt-gedit:last-child { border-radius: 0 0 11px 11px; }
 .rt-groups > .rt-gedit:only-child { border-radius: 11px; }
@@ -1018,7 +1021,8 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
   transition: color .15s, border-color .15s, background .15s;
 }
 .rt-addc.wide { width: auto; height: 26px; padding: 0 10px 0 8px; border: 1px dashed var(--line); }
-.rt-addc:hover, .rt-addc.open, .rt-addc:focus-visible, .rt-adduse:hover, .rt-adduse.open, .rt-adduse:focus-visible { color: var(--fg); background: var(--card-2); }
+.rt-addc:hover, .rt-addc.open, .rt-adduse:hover, .rt-adduse.open { color: var(--fg); background: var(--card-2); }
+.rt-addc:focus-visible, .rt-adduse:focus-visible { color: var(--fg); background: var(--card-2); }
 .rt-addc.wide:hover, .rt-addc.wide.open { border-color: var(--muted); }
 /* the rule's ⋯, always drawn, in the icons' quiet grey: it is the only
    way to move or remove a rule, and drawn on hover alone nobody found it
@@ -1030,8 +1034,8 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
 .rt-rule > .rt-rneed[hidden] { display: none; }
 /* how a part works, under an ⓘ beside it */
 .rt-info { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--muted); cursor: help; outline: none; }
-.rt-info:hover, .rt-info:focus-visible { color: var(--fg); }
-.rt-info:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); }
+.rt-info:hover { color: var(--fg); }
+.rt-info:focus-visible { color: var(--fg); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); }
 .rt-info[hidden] { display: none; }
 .rt-gadds { align-items: center; }
 .rt-pickrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
