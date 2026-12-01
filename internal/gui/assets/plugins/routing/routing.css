@@ -1258,6 +1258,7 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 .panel-routing { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 6px; }
 .pr-head { display: flex; align-items: center; gap: 8px; min-height: 22px; padding: 0 2px 0 4px; font-size: 12px; color: var(--muted); }
 .pr-head .rt-livedot { margin-left: 0; flex: none; }
+.pr-output-rate { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pr-today { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pr-today b { color: var(--fg); font-weight: 600; }
 .pr-head .text { flex: none; font-size: 12px; }

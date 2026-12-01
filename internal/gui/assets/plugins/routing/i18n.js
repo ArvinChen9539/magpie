@@ -2,6 +2,8 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "Total {rate} tok/s": "总速 {rate} token/秒",
+    "Estimated gateway output over the last {seconds} seconds. Streams without a learned rate are omitted.": "最近 {seconds} 秒的网关输出速度估算。尚无换算率的流不计入。",
     "{name} has no fallback, so nothing took over.": "{name} 没有设置备用，没有谁接手。",
     "Set a fallback": "设置备用",
     "Classifier prompt": "意图判断提示词",
@@ -846,6 +848,8 @@ magpie.strings({
     "Bound to some keys, the group is theirs alone: any other gateway key neither sees it in its model list nor can use it. A request from this computer without a key still can.": "绑定到某些密钥后，这个组只归它们用：其他网关密钥既不会在模型列表里看到它，也用不了它。本机不带密钥的请求仍然可以用。",
   },
   "zh-TW": {
+    "Total {rate} tok/s": "總速 {rate} token/秒",
+    "Estimated gateway output over the last {seconds} seconds. Streams without a learned rate are omitted.": "最近 {seconds} 秒的閘道輸出速度估算。尚無換算率的串流不計入。",
     "{name} has no fallback, so nothing took over.": "{name} 沒有設定備用，沒有誰接手。",
     "Set a fallback": "設定備用",
     "Classifier prompt": "意圖判斷提示詞",
@@ -1690,6 +1694,8 @@ magpie.strings({
     "Bound to some keys, the group is theirs alone: any other gateway key neither sees it in its model list nor can use it. A request from this computer without a key still can.": "綁定到某些金鑰後，這個組只歸它們用：其他閘道金鑰既不會在模型列表裡看到它，也用不了它。本機不帶金鑰的請求仍然可以用。",
   },
   ja: {
+    "Total {rate} tok/s": "合計 {rate} トークン/秒",
+    "Estimated gateway output over the last {seconds} seconds. Streams without a learned rate are omitted.": "直近 {seconds} 秒間のゲートウェイ出力速度の推定値です。換算率が未学習のストリームは含まれません。",
     "{name} has no fallback, so nothing took over.": "{name} にはフォールバックが設定されていないため、引き継ぐものがありませんでした。",
     "Set a fallback": "フォールバックを設定",
     "Classifier prompt": "意図判定プロンプト",
@@ -2534,6 +2540,8 @@ magpie.strings({
     "Bound to some keys, the group is theirs alone: any other gateway key neither sees it in its model list nor can use it. A request from this computer without a key still can.": "キーを紐づけると、このグループはそのキー専用になります。ほかのゲートウェイキーではモデル一覧に表示されず、使うこともできません。このコンピューターからキーなしで送るリクエストは引き続き使えます。",
   },
   de: {
+    "Total {rate} tok/s": "Gesamt {rate} Token/s",
+    "Estimated gateway output over the last {seconds} seconds. Streams without a learned rate are omitted.": "Geschätzte Gateway-Ausgabe der letzten {seconds} Sekunden. Streams ohne ermittelten Umrechnungsfaktor fehlen.",
     "{name} has no fallback, so nothing took over.": "Für {name} ist kein Fallback eingestellt, also hat nichts übernommen.",
     "Set a fallback": "Fallback einstellen",
     "Classifier prompt": "Klassifikator-Prompt",

@@ -533,7 +533,11 @@ func traceRoutes(mux *http.ServeMux) {
 		out := traceJSON{TraceState: gateway.TraceState{Routes: []gateway.Route{}}, Mine: gw != nil}
 		after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 		var wait time.Duration
-		if r.URL.Query().Get("wait") != "" {
+		switch r.URL.Query().Get("wait") {
+		case "rate":
+			wait = time.Second
+		case "":
+		default:
 			wait = 25 * time.Second
 		}
 		if gw != nil {

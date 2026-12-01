@@ -6518,6 +6518,7 @@ function routingPage(part) {
   // that changed meanwhile, and plays only the requests still under way
   const inSight = () => !document.hidden && (shown() || !!(pBox && pShown()));
   let heard = false, sightWait = null, caught = false;
+  let outputRate = null;
   function inSightAgain() {
     if (sightWait && inSight()) { const go = sightWait; sightWait = null; go(); }
   }
@@ -6528,13 +6529,15 @@ function routingPage(part) {
         caught = true;
       }
       try {
-        const res = await fetch(`/api/gateway/trace?after=${seq}${loaded ? "&wait=1" : ""}`);
+        const wait = pBox ? "rate" : "1";
+        const res = await fetch(`/api/gateway/trace?after=${seq}${loaded ? `&wait=${wait}` : ""}`);
         const d = await res.json();
         heard = true;
         noteAccounts(d);
         noteLifted(d.lifted);
         skew = at(d.now) - Date.now();
         mine = d.mine;
+        outputRate = mine ? d.output_rate : null;
         // another magpie took the gateway over (#2606): its routes and seq
         // are its own, so the page starts again from its whole trace
         const fromOther = loaded && (d.by?.pid || 0) !== (by?.pid || 0);
@@ -11215,16 +11218,24 @@ function routingPage(part) {
     pShape = shape;
     const v = $("#view-agents"), keep = v.scrollTop;
     const head = el("div", "pr-head");
+    head.append(el("span", anyLive() ? "rt-livedot on" : "rt-livedot"));
     const sum = el("span", "pr-today");
     if (today) {
       sum.append(el("span", "", t("today")), " ",
         el("b", "", String(today.calls || 0)), " ", t(today.calls === 1 ? "call" : "calls"), " · ",
         el("b", "", fmtN(tokensOf(today) || 0)), " ", t("tokens"));
     } else sum.append(el("span", "skeleton pr-sk"));
+    if (outputRate) {
+      const rate = Number(outputRate.tokens_per_second) || 0;
+      const label = outputRate.partial && rate === 0 ? "—" : rate > 0 ? `≈${fmtN(Math.max(0.1, +rate.toFixed(1)))}` : "0";
+      const speed = el("span", "pr-output-rate", t("Total {rate} tok/s", { rate: label }));
+      speed.title = t("Estimated gateway output over the last {seconds} seconds. Streams without a learned rate are omitted.", { seconds: outputRate.window_seconds });
+      head.append(speed);
+    }
     const open = el("button", "text", t("Open Routing"));
     open.type = "button";
     open.onclick = (e) => { api("window/main?view=routing", {}); e.currentTarget.blur(); };
-    head.append(el("span", anyLive() ? "rt-livedot on" : "rt-livedot"), sum, el("span", "grow"), open);
+    head.append(sum, el("span", "grow"), open);
     const out = [head];
     if (picks) out.push(picks);
     if (!offMsg && loaded && rs.length) out.push(pStage);

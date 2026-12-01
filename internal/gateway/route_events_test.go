@@ -78,8 +78,17 @@ func TestRouteEventsTold(t *testing.T) {
 		{"held key, LAN, stream", lan, "192.168.1.10:3425", held, routeEventsPath, 403},
 		{"held key, this computer", here, gw, held, routeSnapshotPath, 403},
 	} {
-		if w := do("GET", tc.path, tc.from, tc.host, tc.key); w.Code != tc.want {
+		w := do("GET", tc.path, tc.from, tc.host, tc.key)
+		if w.Code != tc.want {
 			t.Errorf("%s: %d, want %d: %.300s", tc.name, w.Code, tc.want, w.Body)
+		}
+		if tc.path == routeSnapshotPath && tc.want == http.StatusOK {
+			var snapshot struct {
+				OutputRate *OutputRate `json:"output_rate"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &snapshot); err != nil || snapshot.OutputRate == nil || *snapshot.OutputRate != (OutputRate{WindowSeconds: 3}) {
+				t.Errorf("%s: snapshot must include an idle output rate: %.300s", tc.name, w.Body)
+			}
 		}
 	}
 	safari := []string{"User-Agent", "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/27.2 Safari/605.1.15", "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "cors"}

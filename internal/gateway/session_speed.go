@@ -68,8 +68,9 @@ type curveTrack struct {
 }
 
 type curveMeter struct {
-	mu sync.Mutex
-	m  map[curveKey]*curveTrack
+	output outputRateMeter
+	mu     sync.Mutex
+	m      map[curveKey]*curveTrack
 	// now is the clock, time.Now outside tests
 	now func() time.Time
 }

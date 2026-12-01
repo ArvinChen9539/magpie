@@ -3333,8 +3333,11 @@ itself, so it can be polled every second. It answers as
 and never a held key.
 
 Each request as it is routed, live, for a display that shows them
-(#3387): `GET /v1/magpie/route-events/snapshot` answers `cursor`, `active`
-and `routes`, the requests going now; then
+(#3387): `GET /v1/magpie/route-events/snapshot` answers `cursor`, `active`,
+`routes` (the requests going now), and `output_rate` (the whole gateway's
+estimated streamed output in `tokens_per_second` over the last
+`window_seconds` complete seconds). `partial` is true when observed output
+without a learned conversion rate was left out. Then
 `GET /v1/magpie/route-events?after=<cursor>` streams each change after that
 cursor as server-sent events, one `route` event a change (`id` is its
 cursor, `kind` what changed, `route` the request as it is now: `id`,

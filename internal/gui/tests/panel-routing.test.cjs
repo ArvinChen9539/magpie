@@ -52,7 +52,7 @@ function serve(lang, opened, live) {
       if (live && after === 103) { await live.shown; await new Promise((r) => setTimeout(r, 300)); return json({ mine: true, now: new Date().toISOString(), seq: 104, totals: { requests: 5, rerouted: 0, errors: 1 }, routes: [{ ...live, tries: [{ ...live.tries[0], done: false, status: 0 }], done: false, status: 0 }] }); }
       if (live && after === 104) { await new Promise((r) => setTimeout(r, 2500)); return json({ mine: true, now: new Date().toISOString(), seq: 105, totals: { requests: 5, rerouted: 0, errors: 1 }, routes: [live] }); }
       if (url.searchParams.get("wait")) await new Promise((r) => setTimeout(r, 20e3));
-      return json({ mine: true, now: now.toISOString(), seq: 103, totals: { requests: 4, rerouted: 0, errors: 1 }, routes });
+      return json({ mine: true, now: now.toISOString(), seq: 103, totals: { requests: 4, rerouted: 0, errors: 1 }, output_rate: { tokens_per_second: 71.56, window_seconds: 3, partial: false }, routes });
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/usage" && url.searchParams.get("period") === "today") {
@@ -106,6 +106,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal((await page.locator('[data-ptab="usage"]').textContent()).trim(), want[lang].quota, "the allowances' tab says what it shows");
       await tab.click();
       await page.locator(".pr-req").nth(routes.length - 1).waitFor();
+      assert.equal(await page.locator(".pr-output-rate").textContent(), lang === "zh" ? "总速 ≈71.6 token/秒" : "Total ≈71.6 tok/s");
       assert(await page.locator("#panelRouting").isVisible());
       assert(!(await page.locator("#agents").isVisible()), "the agents are another tab");
 

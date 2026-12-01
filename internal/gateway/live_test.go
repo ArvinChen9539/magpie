@@ -28,6 +28,44 @@ func liveChatEvent(s string) []byte {
 	return []byte(`data: {"choices":[{"delta":{"content":"` + s + `"}}]}` + "\n\n")
 }
 
+func TestOutputRateAcrossRoutes(t *testing.T) {
+	freshRates(t)
+	for sample := 0; sample < 3; sample++ {
+		liveRates.learn("first", "m", 100, 50)
+		liveRates.learn("second", "m", 100, 25)
+	}
+	now := time.Unix(100, 0)
+	server := &Server{}
+	server.curves.now = func() time.Time { return now }
+	first := liveBegin(&inflight{curves: &server.curves, agent: "codex", session: "session"}, "m", provider.Chat)
+	second := liveBegin(&inflight{curves: &server.curves}, "m", provider.Chat)
+	unknown := liveBegin(&inflight{curves: &server.curves}, "m", provider.Chat)
+	first.routed("first", "m")
+	second.routed("second", "m")
+	unknown.routed("unknown", "m")
+	first.observe(liveChatEvent("abcdef"))
+	second.observe([]byte(strings.TrimRight(string(liveChatEvent("123456789012")), "\n")))
+	second.finish(false, 0)
+	second.finish(false, 0)
+	if got := server.outputRate(); got.TokensPerSecond != 0 {
+		t.Fatalf("current second is not complete: %+v", got)
+	}
+	now = now.Add(time.Second)
+	first.observe([]byte(": heartbeat\n\n"))
+	unknown.observe(liveChatEvent("not yet calibrated"))
+	if got := server.outputRate(); got != (OutputRate{TokensPerSecond: 2, WindowSeconds: 3}) {
+		t.Fatalf("both routes must contribute across three complete seconds: %+v", got)
+	}
+	now = now.Add(time.Second)
+	if got := server.outputRate(); got != (OutputRate{TokensPerSecond: 2, WindowSeconds: 3, Partial: true}) {
+		t.Fatalf("unrated output must mark the estimate partial: %+v", got)
+	}
+	now = now.Add(3 * time.Second)
+	if got := server.outputRate(); got != (OutputRate{WindowSeconds: 3}) {
+		t.Fatalf("idle gateway must return to zero: %+v", got)
+	}
+}
+
 // The bytes are every byte the agent got, the content only the words, and
 // a finish counted twice (an encoder's last write after serve) changes
 // nothing.

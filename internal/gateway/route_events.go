@@ -248,7 +248,7 @@ func (s *Server) routeSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	cursor, routes := s.trace.activitySnapshot()
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"cursor": cursor, "active": len(routes), "routes": routes})
+	writeJSON(w, http.StatusOK, map[string]any{"cursor": cursor, "active": len(routes), "routes": routes, "output_rate": s.outputRate()})
 }
 
 // routeEvents streams the feed's changes after a cursor (Last-Event-ID,

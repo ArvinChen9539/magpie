@@ -2134,6 +2134,20 @@ had, was left out: the read-only key already reads more than this feed
 
 ### A reply's progress while it is out
 
+The tray Routing header shows the gateway's estimated total output rate.
+[`output_rate.go`](../../internal/gateway/output_rate.go) adds observable
+streamed output from all requests, including those without a session ID,
+over the last three complete seconds. The denominator includes silent
+seconds. A completed request's output remains in the window until it ages
+out. The estimate uses each stream's provider and model rate when its bytes
+arrive. Output the gateway cannot observe is outside the measurement.
+`GET /v1/magpie/route-events/snapshot` and the local trace expose
+`output_rate` with `tokens_per_second`, `window_seconds` and `partial`.
+`partial` means there was observed output from a model without a learned
+rate, so the result omits that output. The snapshot's access rules apply
+to the aggregate as well. The panel reads it with the trace's one-second
+`wait=rate` long poll while its Routing tab is visible.
+
 A long or reasoning reply otherwise looks stuck on the Routing page (#4951,
 Canda15). [`live.go`](../../internal/gateway/live.go) counts each request's
 reply as it reaches the agent: `serve` begins a `liveRow` on the request's

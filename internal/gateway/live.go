@@ -75,6 +75,9 @@ func (l *liveRow) observe(p []byte) {
 	bytes, contentAt, content := l.bytes, l.contentAt, l.counter.total
 	provider, model := l.provider, l.model
 	l.mu.Unlock()
+	if l.curves != nil {
+		l.curves.output.add(l.curves.clock(), provider, model, content-was)
+	}
 	l.curves.add(l.f.agent, l.f.session, provider, model, content-was)
 	l.tell(bytes, contentAt, provider, model, content)
 }
@@ -152,10 +155,14 @@ func (l *liveRow) finish(failed bool, output int) {
 		return
 	}
 	l.ended = true
+	was := l.counter.total
 	l.counter.flush()
 	sse, content := l.counter.sse, l.counter.total
 	bytes, contentAt, provider, model := l.bytes, l.contentAt, l.provider, l.model
 	l.mu.Unlock()
+	if l.curves != nil {
+		l.curves.output.add(l.curves.clock(), provider, model, content-was)
+	}
 	if sse && !failed && output > 0 {
 		liveRates.learn(provider, model, content, output)
 	}

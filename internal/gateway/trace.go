@@ -785,9 +785,10 @@ type Totals struct {
 
 // TraceState is the routes changed since a seq, and the totals.
 type TraceState struct {
-	Seq    int64   `json:"seq"`
-	Routes []Route `json:"routes"`
-	Totals Totals  `json:"totals"`
+	Seq        int64       `json:"seq"`
+	Routes     []Route     `json:"routes"`
+	Totals     Totals      `json:"totals"`
+	OutputRate *OutputRate `json:"output_rate,omitempty"`
 	// IDs are every route the trace keeps now, changed or not: a page that
 	// stopped reading while out of sight drops a request it last heard of
 	// under way that has since ended and gone from the trace
@@ -1048,11 +1049,15 @@ func (s *Server) gatewayTrace(w http.ResponseWriter, r *http.Request) {
 	}
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 	var wait time.Duration
-	if r.URL.Query().Get("wait") != "" {
+	switch r.URL.Query().Get("wait") {
+	case "rate":
+		wait = time.Second
+	case "":
+	default:
 		wait = 25 * time.Second
 	}
 	st := s.Trace(r.Context(), after, wait)
-	writeJSON(w, 200, map[string]any{"object": "trace", "now": time.Now(), "seq": st.Seq, "routes": st.Routes, "totals": st.Totals, "ids": st.IDs, "lifted": st.Lifted, "pid": os.Getpid(), "serves": Serves})
+	writeJSON(w, 200, map[string]any{"object": "trace", "now": time.Now(), "seq": st.Seq, "routes": st.Routes, "totals": st.Totals, "ids": st.IDs, "lifted": st.Lifted, "pid": os.Getpid(), "serves": Serves, "output_rate": st.OutputRate})
 }
 
 // ownerURL is the gateway's address on loopback, where the magpie serving
@@ -1089,7 +1094,10 @@ func OwnerTrace(ctx context.Context, after int64, wait time.Duration) (TraceStat
 	if after > 0 {
 		q.Set("after", strconv.FormatInt(after, 10))
 	}
-	if wait > 0 {
+	if wait == time.Second {
+		q.Set("wait", "rate")
+		wait = 25 * time.Second
+	} else if wait > 0 {
 		q.Set("wait", "1")
 	}
 	// the serving magpie holds a long poll up to 25s; a hung one is let go
@@ -1112,19 +1120,20 @@ func OwnerTrace(ctx context.Context, after int64, wait time.Duration) (TraceStat
 		return TraceState{}, false
 	}
 	var out struct {
-		Object string               `json:"object"`
-		Seq    int64                `json:"seq"`
-		Routes []Route              `json:"routes"`
-		Totals Totals               `json:"totals"`
-		IDs    []int64              `json:"ids"`
-		Lifted map[string]time.Time `json:"lifted"`
-		Pid    int                  `json:"pid"`
-		Serves string               `json:"serves"`
+		Object     string               `json:"object"`
+		Seq        int64                `json:"seq"`
+		Routes     []Route              `json:"routes"`
+		Totals     Totals               `json:"totals"`
+		IDs        []int64              `json:"ids"`
+		Lifted     map[string]time.Time `json:"lifted"`
+		Pid        int                  `json:"pid"`
+		Serves     string               `json:"serves"`
+		OutputRate *OutputRate          `json:"output_rate"`
 	}
 	if decodeJSON(b, &out) != nil || out.Object != "trace" || out.Routes == nil {
 		return TraceState{}, false
 	}
-	return TraceState{Seq: out.Seq, Routes: out.Routes, Totals: out.Totals, IDs: out.IDs, Lifted: out.Lifted, By: &TraceBy{Pid: out.Pid, Serves: out.Serves}}, true
+	return TraceState{Seq: out.Seq, Routes: out.Routes, Totals: out.Totals, IDs: out.IDs, Lifted: out.Lifted, OutputRate: out.OutputRate, By: &TraceBy{Pid: out.Pid, Serves: out.Serves}}, true
 }
 
 // OwnerLanes reads the lanes of the magpie serving the gateway's address, for
@@ -1160,7 +1169,11 @@ func OwnerLanes() (map[string]Lane, bool) {
 
 // Trace is the routes changed after seq, oldest first. With none, it waits
 // up to wait for one.
-func (s *Server) Trace(ctx context.Context, after int64, wait time.Duration) TraceState {
+func (s *Server) Trace(ctx context.Context, after int64, wait time.Duration) (result TraceState) {
+	defer func() {
+		rate := s.outputRate()
+		result.OutputRate = &rate
+	}()
 	t := &s.trace
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
