@@ -118,7 +118,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(w?.text, "Devin", "a rail icon focused from the keyboard is named");
           assert.deepEqual(w.over, []);
         } else assert.equal(engine, "webkit");
+
+        await item("Kimi").evaluate((button) => {
+          button.matches = (selector) => {
+            if (selector === ":focus-visible") throw new DOMException("Unknown pseudo-class", "SyntaxError");
+            return Element.prototype.matches.call(button, selector);
+          };
+        });
+        await item("Kimi").focus();
+        await page.waitForTimeout(150);
         assert.deepEqual(errors, [], "page runtime errors");
+        assert.equal((await where(page, "Kimi"))?.text, "Kimi", "focus still names the rail icon without :focus-visible");
       } finally {
         await browser.close();
       }

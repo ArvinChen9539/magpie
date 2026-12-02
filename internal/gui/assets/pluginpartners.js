@@ -63,3 +63,21 @@ window.pmPartners = function ({ f, all, kindPick, srcPick, onlyNew, entryOf, kin
   }
 };
 window.pmPartners.again = () => { seen = new Set(); };
+
+export function shinePartners(heading, grid) {
+  if (!heading.isConnected || partnersShone || calm()) return;
+  for (const part of [heading, grid]) {
+    part.classList.add("shine");
+    part.prepend(el("i", "glow"), el("i", "ring"));
+  }
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!heading.isConnected) return observer.disconnect();
+    if (!entry.isIntersecting || !adding) return;
+    observer.disconnect();
+    if (partnersShone) return;
+    partnersShone = true;
+    heading.classList.add("lit");
+    grid.classList.add("lit");
+  }, { root: $("#view-providers"), threshold: 1 });
+  observer.observe(heading);
+}

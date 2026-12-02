@@ -812,7 +812,7 @@ body.window .row .ic { width: 22px; height: 22px; }
    owner, 11-21 for Usage and 11-28 for every list: 「靠文字顶部对齐」). A
    row of one line stays centred, and no row grows: the icon's margin takes
    off below what it puts on above. The handle's logo sits 3px inside it.
-   An engine without :has() drops the rule and keeps every icon centred.
+   On older WebKit an ordinary row keeps its centred alignment.
    A Usage row's logo keeps its own 4px, held to its name's own letters
    (usage-row-logo-top.test.cjs). icon-text-top.test.cjs finds such rows by
    their geometry, on every page.
@@ -822,10 +822,14 @@ body.window .row .ic { width: 22px; height: 22px; }
    and held at the top it sat 4.4px over the row's middle (selenoskia on
    X, 11-30: 「设置中选项文本有的垂直居中，有的是歪的」;
    settings-name-centre.test.cjs). */
-:is(.row.stat, .row:has(> .who > .sub:not(:empty), > .who.with-models)) > :is(.ic, .pm-logo) { align-self: flex-start; }
-:is(.row.stat, .row:has(> .who > .sub:not(:empty), > .who.with-models)):has(> :is(.ic, .pm-logo, .ag-handle)) > .who { align-self: flex-start; }
-.row:not(.stat):has(> .who > .sub:not(:empty), > .who.with-models) > :is(.ic, .pm-logo) { margin-top: 4.75px; margin-bottom: -4.75px; }
-:is(.row.stat, .row:has(> .who > .sub:not(:empty), > .who.with-models)) > .ag-handle { align-self: flex-start; margin-top: calc(1.75px + var(--who-top, 0px)); }
+.row.stat > :is(.ic, .pm-logo) { align-self: flex-start; }
+.row.stat > .ag-handle { align-self: flex-start; margin-top: calc(1.75px + var(--who-top, 0px)); }
+@supports selector(:has(*)) {
+  :is(.row.stat, .row:has(> .who > .sub:not(:empty), > .who.with-models)) > :is(.ic, .pm-logo) { align-self: flex-start; }
+  :is(.row.stat, .row:has(> .who > .sub:not(:empty), > .who.with-models)):has(> :is(.ic, .pm-logo, .ag-handle)) > .who { align-self: flex-start; }
+  .row:not(.stat):has(> .who > .sub:not(:empty), > .who.with-models) > :is(.ic, .pm-logo) { margin-top: 4.75px; margin-bottom: -4.75px; }
+  :is(.row.stat, .row:has(> .who > .sub:not(:empty), > .who.with-models)) > .ag-handle { align-self: flex-start; margin-top: calc(1.75px + var(--who-top, 0px)); }
+}
 .empty-state { padding: 36px 20px; text-align: center; color: var(--muted); }
 .empty-state b { display: block; color: var(--fg); font-weight: 500; margin-bottom: 4px; }
 
@@ -2464,10 +2468,9 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
 .pq-rings.many { gap: 7px; }
 /* past five rings (a model's own pools beside Gemini's and Claude's), a
    row beside the name leaves it almost nothing or runs past the card:
-   the rings go under the lines and wrap inside the card (#6674). An
-   engine without :has() keeps them beside the name */
-.pq-card:has(> .pq-rings > .pq-ring:nth-child(6)) { grid-template-columns: minmax(0, 1fr); }
-.pq-card:has(> .pq-rings > .pq-ring:nth-child(6)) > .pq-rings { grid-row: auto; grid-column: 1 / -1; flex-wrap: wrap; gap: 8px 7px; margin-top: 2px; }
+   the rings go under the lines and wrap inside the card (#6674). */
+.pq-card.rings-below { grid-template-columns: minmax(0, 1fr); }
+.pq-card.rings-below > .pq-rings { grid-row: auto; grid-column: 1 / -1; flex-wrap: wrap; gap: 8px 7px; margin-top: 2px; }
 .pq-ring { display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
 .pq-dial { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--fg-2) calc(var(--p) * 1%), color-mix(in srgb, var(--fg) 9%, transparent) 0); }
 /* the time gone by on a ring: the same tick, across the ring at its
@@ -3085,7 +3088,8 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .row.model .lib-switch.gw-agents i { width: 12px; height: 12px; }
 .row.model .lib-switch.gw-agents.on i { transform: translateX(12px); }
 .row.model .lib-switch.gw-agents[aria-disabled="true"] { cursor: default; }
-.row.model:hover .gw-agents, .row.model.selected .gw-agents, .row.model .gw-agents:focus-visible, .row.model.agents-off .gw-agents { opacity: 1; }
+.row.model:hover .gw-agents, .row.model.selected .gw-agents, .row.model.agents-off .gw-agents { opacity: 1; }
+.row.model .gw-agents:focus-visible { opacity: 1; }
 .row.model:is(:hover, .selected) .gw-agents[aria-disabled="true"] { opacity: .45; }
 .row.model.agents-off > :is(.ic, .who, .minfo) { opacity: .5; }
 @media (hover: none) { .row.model .gw-agents { opacity: 1; } .row.model .gw-agents[aria-disabled="true"] { opacity: .45; } }
@@ -3544,6 +3548,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .accts.keys .acc > :is(.alane, .aspend, .abal):not(.set):not(.open):not(:focus-visible) { padding: 0; box-shadow: none; background: none; }
 /* Safari before 15.4 has no :focus-visible and drops the rule above whole */
 @supports not selector(:focus-visible) {
+  .acc-line > :is(.amodels:not(.set), .acap:not(.set), .alane:not(.set)):not(.open):not(:focus) { max-width: 0; padding-left: 0; padding-right: 0; margin-left: -9px; box-shadow: none; opacity: 0; }
   .accts.keys .acc > :is(.alane, .aspend, .abal):not(.set):not(.open):not(:focus) { padding: 0; box-shadow: none; background: none; }
 }
 .accts.keys .acc > .key-acts { flex: none; display: flex; align-items: center; gap: 9px; margin-left: auto; }
@@ -3640,7 +3645,11 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .color-pop .cp-grid { display: grid; grid-template-columns: repeat(var(--cols), 16px); gap: 5px; }
 .color-pop .swatch { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent); cursor: default; outline: none; transition: transform .12s var(--ease-out); }
 .color-pop .swatch:active { transform: scale(.9); }
-.color-pop .swatch.on, .color-pop .swatch:focus-visible { box-shadow: 0 0 0 2px var(--pop-bg), 0 0 0 3.5px var(--fg); }
+.color-pop .swatch.on { box-shadow: 0 0 0 2px var(--pop-bg), 0 0 0 3.5px var(--fg); }
+.color-pop .swatch:focus-visible { box-shadow: 0 0 0 2px var(--pop-bg), 0 0 0 3.5px var(--fg); }
+@supports not selector(:focus-visible) {
+  .color-pop .swatch:focus { box-shadow: 0 0 0 2px var(--pop-bg), 0 0 0 3.5px var(--fg); }
+}
 @media (hover: hover) and (pointer: fine) { .color-pop .cp-grid .swatch:hover { transform: scale(1.15); } }
 .color-pop .cp-hex { display: flex; align-items: center; gap: 8px; padding: 0 8px; height: 30px; border-radius: 7px; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line); }
 .color-pop .cp-hex.bad { box-shadow: inset 0 0 0 1px var(--red); }
@@ -3949,7 +3958,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .tile.two .ic { width: 22px; height: 22px; margin-top: 4px; }
 .tile .col { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .tile .sub { min-width: 0; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sheet .grid:has(> .tile.two) { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 12px; }
+.sheet .grid.with-taglines { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 12px; }
 .tile .have { flex: none; width: 6px; height: 6px; border-radius: 3px; background: var(--green); }
 .tile .cnt { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sheet .row-head .custom { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
@@ -4800,7 +4809,7 @@ input.words.window-in { width: 96px; font-variant-numeric: tabular-nums; }
    sends, who the allow list lets in), a line with a button or link in
    it. A touch screen, with no hover, keeps them all. */
 @media (hover: hover) {
-  :is(#view-settings:not(.set-searching), .editor.roomy .prov-prefs) .row.pref > .who > .sub:not(.err, .bad, .say, .proxy-check, .lib-way, .image-gen-hidden, .sync-sign-in, .no-names, .pv-hits, .feat-why, .vision-not-marked, .video-gen-how, .font-note, .acts, [role="status"], #proxySub, :has(> .warn)):not(#otelSessionsRow *, #allowList *, .disabled-model *) {
+  :is(#view-settings:not(.set-searching), .editor.roomy .prov-prefs) .row.pref > .who > .sub:not(.err, .bad, .say, .proxy-check, .lib-way, .image-gen-hidden, .sync-sign-in, .no-names, .pv-hits, .feat-why, .vision-not-marked, .video-gen-how, .font-note, .acts, [role="status"], #proxySub):not(#otelSessionsRow *, #allowList *, .disabled-model *) {
     --hint: 1; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
   /* the line held out of sight stays in its row's box: placed against the

@@ -128,7 +128,7 @@ body.window .sm-group .row.sm-sess { padding-left: 32px; }
 @container sm-tree (max-width: 600px) {
   .row.sess.sm-sess { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; padding-top: 7px; padding-bottom: 7px; }
   .row.sm-sess > .who { flex-basis: 100%; }
-  .row.sm-sess:has(> .sm-check) > .who { flex-basis: calc(100% - 22px); }
+  .row.sm-sess > .sm-check + .who { flex-basis: calc(100% - 22px); }
   /* the title has its own line: the cost keeps its width again, so each
      row's second line wraps at the same place and lines up (ysm119) */
   .row.sm-sess .cost { min-width: 58px; }
@@ -221,6 +221,17 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
 :root[data-theme="dark"] .sm-curve-fill { fill-opacity: .1; }
 /* a narrow list keeps the number and leaves the curve to the popover */
 @container sm-tree (width < 620px) { .sm-speed .sm-curve { display: none; } .sm-speed-val { min-width: 0; } }
+@supports not (container-type: inline-size) {
+  :where(.sm-tree.max700) .row.sm-sess .num { display: none; }
+  :where(.sm-tree.max700) .row.sm-sess .cost { min-width: 0; }
+  :where(.sm-tree.max700) .row.sess.sm-sess { gap: 8px; }
+  :where(.sm-tree.max600) .row.sess.sm-sess { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; padding-top: 7px; padding-bottom: 7px; }
+  :where(.sm-tree.max600) .row.sm-sess > .who { flex-basis: 100%; }
+  :where(.sm-tree.max600) .row.sm-sess > .sm-check + .who { flex-basis: calc(100% - 22px); }
+  :where(.sm-tree.max600) .row.sm-sess .cost { min-width: 58px; }
+  :where(.sm-tree.under620) .sm-speed .sm-curve { display: none; }
+  :where(.sm-tree.under620) .sm-speed-val { min-width: 0; }
+}
 .pop.sm-speed-pop { width: min(340px, calc(100vw - 16px)); max-height: none; padding: 14px 16px; gap: 10px; transform-origin: right top; font-variant-numeric: tabular-nums; }
 .pop.sm-speed-pop.up { transform-origin: right bottom; }
 .sm-sp-head { display: flex; align-items: baseline; gap: 6px; }

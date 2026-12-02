@@ -5362,7 +5362,10 @@ function renderPickerRail() {
       b.onclick = () => { hideRailTip(); switchPickerGroup(id); };
       b.onpointerenter = () => showRailTip(b, false);
       b.onpointerleave = hideRailTip;
-      b.onfocus = () => { if (b.matches(":focus-visible")) showRailTip(b, true); };
+      b.onfocus = () => {
+        try { if (!b.matches(":focus-visible")) return; } catch {}
+        showRailTip(b, true);
+      };
       b.onblur = hideRailTip;
       rail.append(b);
     };
@@ -7198,29 +7201,6 @@ function pickForAgent(a, p, btn, ev) {
   openPicker(agent, field, btn, ev, (o) => pre.test(o.value));
 }
 
-// shinePartners: a hairline of light runs once round the Partners heading
-// and, at the same time, round its tiles, when the sheet opens, as the
-// reader reaches it (the owner picked it, of three; 标题跟这一块要一起播放).
-// Once an opening: a search or a reload drawing it again doesn't.
-function shinePartners(k, grid) {
-  if (partnersShone || calm()) return;
-  for (const x of [k, grid]) {
-    x.classList.add("shine");
-    x.append(el("i", "glow"), el("i", "ring"));
-  }
-  const seen = new IntersectionObserver(([en]) => {
-    // a redraw's new heading takes over from this one
-    if (!k.isConnected) return seen.disconnect();
-    if (!en.isIntersecting || !adding) return;
-    seen.disconnect();
-    if (partnersShone) return;
-    partnersShone = true;
-    k.classList.add("lit");
-    grid.classList.add("lit");
-  }, { root: $("#view-providers"), threshold: 1 });
-  seen.observe(k);
-}
-
 // The add sheet: presets, and a custom provider beside its search (jackutan on X).
 let presetQuery = "", addReturnPick = null;
 function renderAdd() {
@@ -7319,11 +7299,15 @@ function renderAdd() {
       join.onclick = () => (web ? (location.href = SPONSOR_MAIL) : api("open", { url: SPONSOR_MAIL }));
       k.replaceWith(head);
       head.append(k, join);
-      shinePartners(k, grid);
+      import("./pluginpartners.js").then(({ shinePartners }) => shinePartners(k, grid), () => {});
       // a new one's tile keeps a dot until opened (partnerTile)
       newPartnerTiles ??= new Set();
       for (const p of partners) if (p.new && !p.added) newPartnerTiles.add(p.id);
-      for (const pr of partners) grid.append(partnerTile(pr));
+      for (const pr of partners) {
+        const tile = partnerTile(pr);
+        if (tile.classList.contains("two")) grid.classList.add("with-taglines");
+        grid.append(tile);
+      }
       partnersCounted ??= new Set();
       const fresh = partners.filter((p) => !partnersCounted.has(p.id));
       for (const p of fresh) partnersCounted.add(p.id);
@@ -18055,6 +18039,7 @@ function panelQuotaCard(q, first = false) {
     return card;
   }
   const ws = fam.slice(0, fam.some((w) => w.members) ? Math.max(4, fam.filter((w) => w.members).length) : 3);
+  if (ws.length > 5) card.classList.add("rings-below");
   // when the windows begun start again: the first bare, the others by name
   const begun = ws.filter((w) => w.resetsAt && w.used > 0);
   const say = el("span", "pq-say", begun.length
