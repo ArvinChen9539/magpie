@@ -216,6 +216,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const [omitted, expected] of [["notPutBack", ["4", "0"]], ["putBack", ["0", "2"]], ["both", []]]) {
+    test(`${engine}: the masking card shows zero for an omitted reply count (${omitted})`, async (testContext) => {
+      const { browser, page, errors } = await open(engine, "zh", 640, (days) => {
+        const counts = summary(days);
+        if (omitted !== "notPutBack") delete counts.putBack;
+        if (omitted !== "putBack") delete counts.notPutBack;
+        return counts;
+      });
+      testContext.after(() => browser.close());
+      const stats = page.locator("#maskCard .msk-stats b");
+      await stats.first().waitFor();
+      assert.deepEqual(await stats.allTextContents(), ["11", "9", "1", ...expected]);
+      assert.deepEqual(errors, []);
+    });
+  }
+}
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
     for (const width of [1100, 640]) {
       test(`${engine} ${lang} ${width}px: the card says what was kept, and each request opens on what changed`, async (t) => {

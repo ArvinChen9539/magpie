@@ -61,7 +61,11 @@ function maskLoad(force) {
   maskBusyDays = days;
   const p = maskBusy = api("masking/summary?days=" + days).then((sum) => {
     if (days !== maskDays) return;
-    maskSum = { days: [], kinds: [], agents: [], providers: [], values: [], checked: [], by: {}, n: 0, distinct: 0, requests: 0, ...(sum || {}) };
+    maskSum = {
+      days: [], kinds: [], agents: [], providers: [], values: [], checked: [], by: {},
+      n: 0, distinct: 0, requests: 0, putBack: 0, notPutBack: 0,
+      ...(sum || {}),
+    };
     maskSumDays = days;
     maskAt = Date.now();
   }).catch(() => {}).finally(() => { if (maskBusy === p) maskBusy = null; });
