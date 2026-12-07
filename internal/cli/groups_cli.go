@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -40,7 +41,7 @@ const groupUsage = `usage:
                                           and a running client may need a restart),
                                           effort=auto (the classifier picks each turn's reasoning; needs classifier=),
                                           effort=agent (the agent's again), classifier=<provider/model>|group/<id>
-                                          (or several, a,b: b asked when a can't answer),
+                                          (with an intent rule or effort=auto, or several: classifier=a,b),
                                           intent-sure=<0…1> (how sure the classifier must be of an intent for it
                                           to count; 0 takes its likeliest however unsure, "none of these" never
                                           counting; empty is the 0.4 groups have always asked),
@@ -927,6 +928,9 @@ func addGroup(name string, pairs []string) (provider.Group, error) {
 	if len(g.Members) == 0 && len(g.Match) == 0 {
 		return g, fmt.Errorf("a group needs a model in it: models=<provider/model>[,…] (magpie models lists them), or a pattern: models='openrouter/*:free'")
 	}
+	if err := checkGroupClassifier(g, pairs); err != nil {
+		return g, err
+	}
 	if err := provider.SaveGroup(g); err != nil {
 		return g, err
 	}
@@ -949,6 +953,9 @@ func setGroup(ref string, pairs []string) (provider.Group, error) {
 		return g, fmt.Errorf("a group needs a model in it; magpie group rm %s removes it", from)
 	}
 	pruneRules(&g)
+	if err := checkGroupClassifier(g, pairs); err != nil {
+		return g, err
+	}
 	to := strings.ToLower(strings.TrimSpace(g.ID))
 	if to != from && (to == "" || to != provider.GroupSlug(to)) {
 		return g, fmt.Errorf("a group's id must be lowercase letters, digits, dots and dashes, not %q", g.ID)
@@ -967,6 +974,20 @@ func setGroup(ref string, pairs []string) (provider.Group, error) {
 		}
 	}
 	return findGroup(to)
+}
+
+func checkGroupClassifier(group provider.Group, pairs []string) error {
+	if group.Classifier == "" || group.Effort == provider.EffortAuto || slices.ContainsFunc(group.Rules, func(rule provider.Rule) bool { return rule.Intent != "" }) {
+		return nil
+	}
+	for _, pair := range pairs {
+		key, _, _ := strings.Cut(pair, "=")
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "classifier", "classify", "classifiers":
+			return errors.New("classifier needs an intent rule or effort=auto. Add classifier=<model> with the first intent rule")
+		}
+	}
+	return nil
 }
 
 // removedOnly is a removed found group magpie doesn't find now (its model

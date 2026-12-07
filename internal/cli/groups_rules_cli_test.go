@@ -186,6 +186,34 @@ func TestGroupRuleIntentCmd(t *testing.T) {
 	}
 }
 
+func TestGroupClassifierNeedsAConsumer(t *testing.T) {
+	groupsHome(t)
+	const model = "a/only-a"
+	if err := groupCmd([]string{"group", "add", "Waiting", "models=" + model, "classifier=" + model}); err == nil || !strings.Contains(err.Error(), "intent rule or effort=auto") {
+		t.Errorf("add with an unused classifier: %v", err)
+	}
+	if _, err := addGroup("Opus", []string{"models=" + model}); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"classifier", "classify", "classifiers"} {
+		if err := groupCmd([]string{"group", "set", "opus", field + "=" + model, "note=must not save"}); err == nil || !strings.Contains(err.Error(), "intent rule or effort=auto") {
+			t.Errorf("set %s with an unused classifier: %v", field, err)
+		}
+	}
+	group, err := findGroup("opus")
+	if err != nil || group.Note != "" || group.Classifier != "" {
+		t.Fatalf("a refused update wrote the group: %+v, %v", group, err)
+	}
+	group, err = setGroup("opus", []string{"classifier=" + model, "effort=auto"})
+	if err != nil || group.Classifier != model {
+		t.Fatalf("auto effort did not keep its classifier: %+v, %v", group, err)
+	}
+	group, err = setGroup("opus", []string{"effort=agent"})
+	if err != nil || group.Classifier != "" {
+		t.Fatalf("turning auto effort off did not clear its classifier: %+v, %v", group, err)
+	}
+}
+
 func TestGroupMemberNames(t *testing.T) {
 	g := provider.Group{ID: "x", Members: []string{"a/m", "b/vendor/m", "a/Big", "c/deepseek/deepseek-v4-pro"}}
 	for in, want := range map[string]string{"a/m": "a/m", "magpie/a/m": "a/m", "A/BIG": "a/Big", "big": "a/Big", "vendor/m": "b/vendor/m",
