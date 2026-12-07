@@ -359,6 +359,18 @@ lists a session's models by the model asked. Verification:
 `TestNexusAutoSpeedsByTheModelItPicked`, `TestSettledCountedAsVersioned`,
 `usage-picked-model.test.cjs`, `usage-speed-picked.test.cjs`.
 
+Requests search (`q`, #9261) also matches the current display name of a
+configured provider. [`FilterIn`](../../internal/usageapi/usageapi.go)
+resolves the case-insensitive substring to provider IDs on each query.
+A row can match those IDs or any of the existing text fields, including the
+served model, provider ID, host and session. The other filters still apply.
+The Requests page, heatmap and CSV exports share the same filter. Renaming a
+provider changes which name finds its existing rows. The provider IDs matched
+by a query are part of its cache key. This upgrade rebuilds the derived
+`requests-v1.bin` and `log-v1.bin` caches once because both hash
+[`ledger.go`](../../internal/usage/ledger.go), which owns the row predicate.
+Verification: `TestUsageRequestsSearchProviderName`.
+
 Claude Code's sessions are read from every folder it is run in
 (`appdir.ClaudeHomes`, `sessions.ClaudeDirs`): `$CLAUDE_CONFIG_DIR` or
 `~/.claude`, a folder beside it or in the home folder whose name starts with

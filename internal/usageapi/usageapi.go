@@ -106,12 +106,22 @@ func PageIn(p usage.Period, zone *time.Location) Usage {
 // here.
 func ZoneOf(r *http.Request) *time.Location { return usage.Zone(r.URL.Query().Get("tz")) }
 
-// FilterIn is FilterOf with the reader's zone, ZoneOf(r), which its Day and
-// the period's days are read in.
+// FilterIn is FilterOf for the GUI, with the reader's zone and any current
+// provider names that match the search text.
 func FilterIn(r *http.Request) usage.Filter {
 	f := FilterOf(r.URL.Query())
 	f.Zone = ZoneOf(r)
-	return f
+	needle := strings.ToLower(strings.TrimSpace(f.Query))
+	if needle == "" {
+		return f
+	}
+	var matches []string
+	for _, p := range provider.All() {
+		if p.Name != p.ID && strings.Contains(strings.ToLower(p.Name), needle) {
+			matches = append(matches, p.ID)
+		}
+	}
+	return f.WithQueryProviders(matches)
 }
 
 func stateOf(s usage.Summary) Usage {

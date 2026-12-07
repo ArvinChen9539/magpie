@@ -107,9 +107,10 @@ type Filter struct {
 	// them failed (maohy915 on X). Retried keeps only the requests answered
 	// after a try that failed first (Record.RetriedRequest). The Requests
 	// card still counts each request once, by how it ended.
-	Failed  bool
-	Retried bool
-	Query   string
+	Failed         bool
+	Retried        bool
+	Query          string
+	queryProviders string
 	// Computer narrows to the calls of one computer (#542): ThisComputer,
 	// OtherComputers, or another's id; "" is every computer's
 	Computer string
@@ -120,6 +121,19 @@ type Filter struct {
 	// switchable. Not Record.Via, which is the computer that forwarded the
 	// call (#542).
 	Through string
+}
+
+// WithQueryProviders adds exact provider IDs to the text match. The sorted
+// encoding keeps Filter comparable and gives each set a stable cache key.
+func (f Filter) WithQueryProviders(ids []string) Filter {
+	ids = slices.Clone(ids)
+	ids = slices.DeleteFunc(ids, func(id string) bool { return id == "" || strings.IndexByte(id, 0) >= 0 })
+	slices.Sort(ids)
+	f.queryProviders = ""
+	if len(ids) != 0 {
+		f.queryProviders = "\x00" + strings.Join(slices.Compact(ids), "\x00") + "\x00"
+	}
+	return f
 }
 
 // SourceGateway and SourceSession are the two sources a request row is of,
@@ -233,6 +247,10 @@ func (f Filter) keepsRecord(r *Record, codexIdentity bool, subagent, parentAgent
 		return false
 	}
 	if q := strings.ToLower(strings.TrimSpace(f.Query)); q != "" {
+		if f.queryProviders != "" && r.Provider != "" && strings.IndexByte(r.Provider, 0) < 0 &&
+			strings.Contains(f.queryProviders, "\x00"+r.Provider+"\x00") {
+			return true
+		}
 		if codexIdentity && (strings.Contains(strings.ToLower(subagent), q) || strings.Contains(strings.ToLower(parentAgent), q)) {
 			return true
 		}
