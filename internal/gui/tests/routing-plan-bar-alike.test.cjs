@@ -23,13 +23,13 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
-const now = Date.now();
+const now = Date.parse("2026-12-04T12:00:00Z");
 const iso = (ms) => new Date(ms).toISOString();
 const M = "minimax-m4";
 const OC = "opencode-go", CC = "commandcode-plan", WB = "workbuddy";
 const names = { [OC]: "Opencode", [CC]: "Command Code Plan", [WB]: "WorkBuddy" };
 // the 5 hours is back in 3 h 30 min, as chen's row said
-const five = iso(now + (3 * 60 + 30) * 60e3 + 15e3);
+const five = iso(now + (3 * 60 + 30) * 60e3);
 const days = (n) => iso(now + n * 864e5);
 // Opencode's one key (an OpenCode Go plan, PlanQuotas: no user with one
 // key): chen's groups page tooltip (5 hours 0%, 7 days 55%, month 64%
@@ -88,12 +88,9 @@ function serve(lang, quotaLeft, ocCard) {
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/gateway/trace") {
       if (url.searchParams.get("wait")) return new Promise(() => {}); // nothing more comes
-      return json({ mine: true, now: new Date().toISOString(), seq: 7, totals: { requests: 1, rerouted: 0, errors: 0 }, routes: [route] });
+      return json({ mine: true, now: iso(now), seq: 7, totals: { requests: 1, rerouted: 0, errors: 0 }, routes: [route] });
     }
-    // the 5 hours' reset made when it is read, 3 h 30 min and 20 s off,
-    // so the page says "3 h 30 min" for its first 50 s however late in a
-    // loaded run it opens (the trace's now is the real clock too)
-    if (url.pathname === "/api/usage/quotas") return json(JSON.parse(JSON.stringify(cards).replaceAll(five, iso(Date.now() + (3 * 60 + 30) * 60e3 + 20e3))));
+    if (url.pathname === "/api/usage/quotas") return json(cards);
     if (url.pathname === "/api/usage/quotas/history") return json([]);
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json({ models, pools: [], deciders: [], found: true, groups, templates: [] });
@@ -109,16 +106,19 @@ function serve(lang, quotaLeft, ocCard) {
 const boot = 15000;
 const filled = (li) => li.evaluate((e) => { const b = e.querySelector(".rt-pbar") || e.querySelector(".bar"); const i = b.querySelector("i"); return (100 * i.getBoundingClientRect().width) / b.getBoundingClientRect().width; });
 // the page's own words for chen's windows, in its language
-const words = (page) => page.evaluate(() => {
+const words = (page, quotaLeft) => page.evaluate((quotaLeft) => {
   const n = (x) => countFormat.format(x);
+  const fiveHours = shortWindow("5 hours");
+  const reset = t("{h} h {m} min", { h: 3, m: 30 });
+  const tier = quotaLeft ? t("{n} left · all but used up", { n: "0%" }) : t("{n} used · all but used up", { n: "100%" });
   return {
-    gone: shortWindow("5 hours") + " " + t("used up") + " · " + t("back in {d}", { d: t("{h} h {m} min", { h: 3, m: 30 }) }),
-    d330: t("{h} h {m} min", { h: 3, m: 30 }),
-    k5: shortWindow("5 hours"), k7: shortWindow("7 days"), mo: shortWindow("Month"), wk: shortWindow("Weekly"),
+    gone: fiveHours + " " + t("used up") + " · " + t("back in {d}", { d: reset }),
+    tieredSpent: fiveHours + " " + tier + " · " + t("renews in {d}", { d: reset }),
+    k5: fiveHours, k7: shortWindow("7 days"), mo: shortWindow("Month"), wk: shortWindow("Weekly"),
     ccCredits: n(6.2) + " / " + n(30) + " " + t("credits"), wbCredits: n(10201.61) + " / " + n(13630) + " " + t("credits"),
     leftOf: t("{n} left", { n: "\u0000" }), usedOf: t("{n} used", { n: "\u0000" }),
   };
-});
+}, quotaLeft);
 const fillIn = (pattern, n) => pattern.replace("\u0000", n);
 
 const runs = [];
@@ -135,6 +135,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
         try {
           const page = await ctx.newPage();
+          await page.clock.setFixedTime(now);
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
@@ -145,7 +146,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const row = page.locator(".rt-accts > li", { has: page.locator(".who", { hasText: new RegExp(`^${names[OC]}$`) }) }).first();
           await row.waitFor({ timeout: boot });
           await page.waitForFunction("typeof quotas !== \"undefined\" && Array.isArray(quotas) && quotas.length > 0", null, { timeout: boot });
-          const w = await words(page);
+          const w = await words(page, quotaLeft);
 
           // the Routing page: the key's bar is its month, as an account's is
           await page.waitForFunction((want) => { const i = [...document.querySelectorAll(".rt-accts > li")].find((l) => l.title.split("\n")[0] === "opencode-go")?.querySelector(".bar > i"); return i && Math.abs(parseFloat(i.style.width) - want) <= 0.5; }, quotaLeft ? mo : 100 - mo, { timeout: boot }).catch(() => {});
@@ -156,10 +157,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const wantBar = quotaLeft ? mo : 100 - mo;
           assert.ok(!oc.nobar && Math.abs(oc.w - wantBar) <= 0.5, `${lang}: Opencode's bar is its month, ${wantBar}% (${oc.w}%)`);
           if (v === "usedUp") {
-            // the 5 hours held it: it is named, with when it is back, beside
-            // the name or on the windows line, and only once
-            const named = (x) => x.includes(w.k5 + " ") && x.includes(w.d330);
-            assert.ok(named(oc.st) !== named(oc.wn), `${lang}: "${oc.st}" / "${oc.wn}" names its 5 hours used up once, back in ${w.d330}`);
+            // the trace's 5 hours put it in the spent tier: name the tier
+            // and its renewal once, while the bar still shows the month
+            const named = (text) => text.includes(w.tieredSpent);
+            assert.ok(named(oc.st) !== named(oc.wn), `${lang}: "${oc.st}" / "${oc.wn}" should name "${w.tieredSpent}" once`);
             assert.ok(!(oc.st.includes(w.k5 + " ") && oc.wn.includes(w.k5 + " ")), `${lang}: its 5 hours isn't listed again (${oc.st} / ${oc.wn})`);
           } else {
             assert.ok(!oc.st.includes(w.gone), `${lang}: "${oc.st}" has its 5 hours left`);
