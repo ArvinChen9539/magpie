@@ -8521,10 +8521,11 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		// (accept_as_sent.go, #8954)
 		r = r.WithContext(withAgentAccept(r.Context()))
 	}
-	searchFn := false            // Codex's tool search sent as a function
-	searchAsSent := false        // a client's tool search sent as it came (searchesAsSent)
-	searchInPlace := false       // and as a function, what it found in additional_tools
-	geminiWhole := false         // a Gemini client's generateContent
+	searchFn := false      // Codex's tool search sent as a function
+	searchAsSent := false  // a client's tool search sent as it came (searchesAsSent)
+	searchInPlace := false // and as a function, what it found in additional_tools
+	geminiWhole := false   // a Gemini client's generateContent
+	injectedThinkingOff := false
 	var toolSeen map[string]bool // the call ids the client holds (tool_use_ids.go)
 	advisor := ""                // magpie's id of the advisor model asked for
 	// a model that wants its reasoning text back (#388, #1104)
@@ -8753,7 +8754,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			body = withThinkingOnToolTurns(body)
 		}
 		if !anthropicModel.MatchString(model) && !provider.Reasonless(p.ID, model) {
-			body = thinkingOffUnlessAsked(body)
+			body, injectedThinkingOff = thinkingOffUnlessAsked(body)
 			// Claude Code's auto mode classifier, on a vendor's model that
 			// may think whatever it is told (#250); a Claude model's request
 			// goes as it was sent, safeguards and all
@@ -9393,6 +9394,15 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			s.markUnfit(p.ID, offRefused(model), proto)
 			if res, err = s.forward(r.Context(), p, proto, model, path, p.Prepare(nb), r.Header); err != nil {
 				return writeError(w, proto, 502, nameOnce(p, err.Error())), err.Error(), true
+			}
+		} else if nb, ok := withoutThinkingOff(body); ok && injectedThinkingOff && unsupportedMessagesRequest(b) {
+			retry, retryErr := s.forward(r.Context(), p, proto, model, path, p.Prepare(nb), r.Header)
+			if retryErr == nil && retry.StatusCode < 400 {
+				res = retry
+			} else if retryErr == nil {
+				retry.Body.Close()
+				heardReply(r.Context(), p, res)
+				noteWireModel(r.Context(), p, res)
 			}
 		} else if nb, ok := withThinkingEnabled(body); ok && thinkingNeededRefusal.Match(b) {
 			// thinking left out or off, turned away by an upstream that

@@ -375,23 +375,23 @@ func turnEffort(body []byte) string {
 // mention it. That is what Anthropic's API assumes, but DeepSeek and other
 // vendors' Anthropic endpoints think by default, so Claude Code's requests
 // for a session title, sent without thinking, spent their tokens thinking.
-func thinkingOffUnlessAsked(body []byte) []byte {
+func thinkingOffUnlessAsked(body []byte) ([]byte, bool) {
 	var v struct {
 		Thinking json.RawMessage `json:"thinking"`
 	}
 	if decodeJSON(body, &v) != nil || v.Thinking != nil {
-		return body
+		return body, false
 	}
 	// added at the end, the rest left byte for byte as the agent sent it
 	b := bytes.TrimRight(body, " \t\r\n")
 	if len(b) < 2 || b[len(b)-1] != '}' {
-		return withFields(body, map[string]any{"thinking": map[string]any{"type": "disabled"}})
+		return body, false
 	}
 	out := append([]byte{}, b[:len(b)-1]...)
 	if len(bytes.TrimSpace(out)) > 1 {
 		out = append(out, ',')
 	}
-	return append(out, `"thinking":{"type":"disabled"}}`...)
+	return append(out, `"thinking":{"type":"disabled"}}`...), true
 }
 
 // anthropicReplaysThinking is whether model, served by host's Messages
@@ -524,6 +524,12 @@ func refusesThinkingOff(b []byte) bool {
 	// alwaysThinks' words are matched decoded, too (#1678): 思考 escaped as \uXXXX
 	return alwaysThinks.Match(wordsOf(b)) || mandatoryReasoning.Match(b) || thinkingOffRefused.Match(b) ||
 		effortLevelsNamed.Match(b) && noneQuoted.Match(b)
+}
+
+func unsupportedMessagesRequest(body []byte) bool {
+	upstreamError := topGet(body, "error")
+	return upstreamError.Get("type").String() == "invalid_request_error" &&
+		strings.EqualFold(strings.TrimSpace(upstreamError.Get("message").String()), "Unsupported Messages request")
 }
 
 // ThinksOnlyWhenAsked is a model that takes thinking turned off on the

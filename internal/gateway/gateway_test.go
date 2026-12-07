@@ -743,6 +743,44 @@ func TestAnthropicPassthroughModelThatAlwaysThinks(t *testing.T) {
 	}
 }
 
+func TestAnthropicPassthroughRetriesOnlyInjectedThinkingOnUnsupportedMessages(t *testing.T) {
+	const refusal = `{"type":"error","error":{"type":"invalid_request_error","message":"Unsupported Messages request"}}`
+	const other = `{"type":"error","error":{"type":"invalid_request_error","message":"metadata is not supported"}}`
+	for _, scenario := range []struct {
+		name, fields, first, second string
+		wantCode, wantCalls         int
+	}{
+		{"injected", "", refusal, "", 200, 2},
+		{"explicit", `,"thinking":{"type":"disabled"}`, refusal, "", 400, 1},
+		{"other refusal", "", other, "", 400, 1},
+		{"both refused", `,"metadata":{"user_id":"test"}`, refusal, other, 400, 2},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			fakeUp := &fake{t: t, ctype: "application/json", reply: `{"id":"msg","type":"message","content":[]}`}
+			fakeUp.refuse = func(body []byte) (int, string) {
+				if topGet(body, "thinking").Get("type").String() == "disabled" {
+					return 400, scenario.first
+				}
+				if scenario.second != "" {
+					if !topGet(body, "metadata").Exists() {
+						t.Error("retry dropped caller metadata")
+					}
+					return 400, scenario.second
+				}
+				return 0, ""
+			}
+			setup(t, provider.Anthropic, fakeUp)
+			code, reply := post(t, "/v1/messages", `{"model":"m1","max_tokens":5,"messages":[{"role":"user","content":"title?"}]`+scenario.fields+`}`)
+			if code != scenario.wantCode || fakeUp.calls != scenario.wantCalls {
+				t.Fatalf("HTTP %d after %d calls: %s", code, fakeUp.calls, reply)
+			}
+			if code == 400 && !strings.Contains(reply, topGet([]byte(scenario.first), "error").Get("message").String()) {
+				t.Errorf("original error lost: %s", reply)
+			}
+		})
+	}
+}
+
 // DashScope's glm-5.3 cannot think with it off either, in its own words
 // ("The value of the enable_thinking parameter is restricted to True."):
 // the request magpie turned it off for is asked again with it left to the
