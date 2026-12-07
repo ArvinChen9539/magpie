@@ -300,25 +300,25 @@ func TestApplyEditsDryRunVerify(t *testing.T) {
 // output, a pass shows none.
 func TestRunChecks(t *testing.T) {
 	dir := t.TempDir()
-	began := time.Now()
+	first := `touch first; until [ -f second ]; do sleep 0.1; done`
+	second := `touch second; until [ -f first ]; do sleep 0.1; done`
+	if runtime.GOOS == "windows" {
+		first = `New-Item -ItemType File first | Out-Null; while (!(Test-Path -LiteralPath second)) { Start-Sleep -Milliseconds 100 }`
+		second = `New-Item -ItemType File second | Out-Null; while (!(Test-Path -LiteralPath first)) { Start-Sleep -Milliseconds 100 }`
+	}
 	out := mustCall(t, "run_checks", map[string]any{"cwd": dir, "commands": []any{
 		map[string]any{"cmd": "echo quiet-pass", "name": "pass"},
 		map[string]any{"cmd": "echo loud-failure; exit 2", "name": "fail"},
-		"sleep 2",
-		"sleep 2",
+		map[string]any{"cmd": first, "name": "first", "timeout": 30},
+		map[string]any{"cmd": second, "name": "second", "timeout": 30},
 	}})
-	took := time.Since(began)
-	for _, want := range []string{"3 of 4 passed", "ok   pass", "FAIL fail: exit 2", "  loud-failure"} {
+	for _, want := range []string{"3 of 4 passed", "ok   pass", "FAIL fail: exit 2", "  loud-failure", "ok   first", "ok   second"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "quiet-pass") {
 		t.Errorf("a pass showed its output:\n%s", out)
-	}
-	// two 2s sleeps one after the other take 4s; side by side, 2
-	if took > 3500*time.Millisecond {
-		t.Errorf("the checks ran one after another: %v", took)
 	}
 }
 
