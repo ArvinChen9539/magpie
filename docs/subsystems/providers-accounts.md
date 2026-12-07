@@ -259,7 +259,13 @@ same models read only, as Embedding models and Rerank models
 Text to speech, by their local ids and names (`transcribeIds`/`speechIds`,
 `audioNames`; `provider.AudioModels`: the user's own models, a plugin's
 list, the vendor's and the preset's, judged by the vendor's id a local one
-stands for; #8073), the add form's Fetch models too. A model whose id says
+stands for; #8073), the add form's Fetch models too. MiniMax China's
+`asr-1.0` is classified using the [vendor's speech recognition example](https://solutions.minimax.cn/debug/asr)
+when its list leaves the kind unspecified (#9312). Both cached and refreshed
+lists show it under Speech to text. Previously saved picks of it, including
+local aliases, are omitted from Agent chat lists and hidden-model hints.
+This classification leaves native MiniMax transcription transport to #5174.
+A model whose id says
 neither is listed there once the user marks it a Speech model or a
 Transcription model (a chip's right-click *Makes…*, settings'
 `ModelKinds`, `Provider.ServesOf`), and one marked an image or video model

@@ -2051,7 +2051,7 @@ func (p Provider) ExposedOf(avail []catalog.Model) []catalog.Model {
 	}
 	if len(picks) > 0 {
 		noAPI := p.NoAPI()
-		return slices.DeleteFunc(pick(p.withNewlyListed(picks, avail)), func(m catalog.Model) bool { return noAPI(m.ID) })
+		return slices.DeleteFunc(pick(p.chatPicks(p.withNewlyListed(picks, avail))), func(m catalog.Model) bool { return noAPI(m.ID) })
 	}
 	// a model listed on none of the APIs the provider has a URL for is
 	// left out before the first 24 are taken (#2094)
@@ -2177,7 +2177,7 @@ func (p Provider) Picks() []string {
 	if len(p.Models) == 0 {
 		return p.Models
 	}
-	return p.withNewlyListed(p.Models, p.Available())
+	return p.PicksOf(p.Available())
 }
 
 // PicksOf is Picks of avail, p.Available() as the caller has already read
@@ -2186,7 +2186,17 @@ func (p Provider) PicksOf(avail []catalog.Model) []string {
 	if len(p.Models) == 0 {
 		return p.Models
 	}
-	return p.withNewlyListed(p.Models, avail)
+	return p.chatPicks(p.withNewlyListed(p.Models, avail))
+}
+
+func (p Provider) chatPicks(picks []string) []string {
+	base := cmp.Or(strings.TrimSpace(p.ModelsURL), p.Chat, p.Responses, p.Anthropic)
+	ids := p.ids()
+	nonChat := func(id string) bool { return catalog.VendorServes(base, ids.ownOf(id)) != "" }
+	if !slices.ContainsFunc(picks, nonChat) {
+		return picks
+	}
+	return slices.DeleteFunc(slices.Clone(picks), nonChat)
 }
 
 // withNewlyListed is picks with the models the vendor has listed since

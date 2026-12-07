@@ -1,13 +1,117 @@
 package provider
 
 import (
+	"io"
+	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
 )
+
+func TestMiniMaxCNTranscriberStaysOutOfChatAfterRefresh(t *testing.T) {
+	azureHome(t)
+	p, err := FromPreset("minimax-cn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Key = "fixture"
+	p.Models = []string{"MiniMax-M4", "dictation"}
+	if err := settings.Save(settings.Settings{ModelIDs: map[string]string{p.ID + "/dictation": "asr-1.0"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive(p.ID, p.Base(Chat), []catalog.Model{{ID: "MiniMax-M4"}, {ID: "asr-1.0"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	ids := func(models []catalog.Model) []string {
+		var out []string
+		for _, model := range models {
+			out = append(out, model.ID)
+		}
+		return out
+	}
+	assertListing := func(t *testing.T) {
+		t.Helper()
+		listing := p.Listing()
+		for source, got := range map[string][]string{
+			"available": ids(listing.Available), "exposed": ids(listing.Exposed), "picked": p.PicksOf(listing.Available),
+		} {
+			if !slices.Equal(got, []string{"MiniMax-M4"}) {
+				t.Errorf("%s chat models = %v, want [MiniMax-M4]", source, got)
+			}
+		}
+		audio := p.AudioModelsWithAvailable(listing.Available)
+		if len(audio) != 1 || audio[0].ID != "dictation" || audio[0].Serves != catalog.ServesTranscription {
+			t.Errorf("audio models = %+v, want dictation as speech to text", audio)
+		}
+		entries := Served()
+		if !slices.ContainsFunc(entries, func(entry Entry) bool { return entry.ID == p.ID+"/MiniMax-M4" }) {
+			t.Error("MiniMax-M4 is missing from the Agent model candidates")
+		}
+		for _, entry := range entries {
+			if entry.ID == p.ID+"/dictation" || entry.ID == p.ID+"/asr-1.0" {
+				t.Errorf("transcription appeared in the Agent model candidates: %s", entry.ID)
+			}
+		}
+	}
+	t.Run("cached", assertListing)
+
+	const reply = `{"object":"list","data":[{"id":"MiniMax-M4","object":"model"},{"id":"asr-1.0","object":"model"}]}`
+	oldTransport := http.DefaultClient.Transport
+	http.DefaultClient.Transport = openCodeTransport(func(req *http.Request) (*http.Response, error) {
+		status, body := http.StatusNotFound, `{"error":{"message":"unexpected list URL"}}`
+		if req.Method == http.MethodGet && (req.URL.Path == "/v1/models" || req.URL.Path == "/anthropic/v1/models") {
+			switch req.URL.Hostname() {
+			case "api.minimaxi.com", "api.minimax.cn", "relay.example":
+				status, body = http.StatusOK, reply
+			}
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})
+	t.Cleanup(func() { http.DefaultClient.Transport = oldTransport })
+	for _, host := range []string{"api.minimaxi.com", "api.minimax.cn", "relay.example"} {
+		t.Run(host, func(t *testing.T) {
+			if host != "api.minimaxi.com" {
+				p.ModelsURL = "https://" + host + "/v1/models"
+			}
+			all, err := p.ListAll(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantKind := catalog.ServesTranscription
+			if host == "relay.example" {
+				wantKind = ""
+			}
+			if !slices.ContainsFunc(all, func(model catalog.Model) bool { return model.ID == "asr-1.0" && model.Serves == wantKind }) {
+				t.Errorf("preview on %s did not classify asr-1.0 as %q: %+v", host, wantKind, all)
+			}
+			if host == "relay.example" {
+				if got := ids(catalog.Chat(all)); !slices.Equal(got, []string{"MiniMax-M4", "asr-1.0"}) {
+					t.Errorf("relay's chat list = %v, want [MiniMax-M4 asr-1.0]", got)
+				}
+				if got := p.PicksOf(catalog.Chat(all)); !slices.Equal(got, p.Models) {
+					t.Errorf("relay's saved picks = %v, want %v", got, p.Models)
+				}
+				return
+			}
+			chat, _, err := p.Refetch(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ids(chat); !slices.Equal(got, []string{"MiniMax-M4"}) {
+				t.Errorf("refreshed chat list = %v, want [MiniMax-M4]", got)
+			}
+			assertListing(t)
+		})
+	}
+}
 
 func TestAudioModelsIncludePluginAudioOnlyCatalog(t *testing.T) {
 	azureHome(t)

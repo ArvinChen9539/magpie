@@ -103,6 +103,9 @@ func mendKinds(ms []Model, base string) {
 		if m.Draws && namesVideo(m.ID) && !slices.Contains(m.OutputModalities, "image") && !slices.Contains(m.OutputModalities, "text") {
 			m.Draws, m.Films = false, xaiFilms(base, m.ID)
 		}
+		if m.Serves == "" && !m.Draws && !m.Films && !m.Decides {
+			m.Serves = VendorServes(base, m.ID)
+		}
 		if m.InputModalities == nil {
 			continue
 		}
@@ -122,6 +125,21 @@ func mendKinds(ms []Model, base string) {
 func xaiFilms(base, id string) bool {
 	u, err := url.Parse(strings.TrimSpace(base))
 	return err == nil && strings.EqualFold(u.Hostname(), "api.x.ai") && strings.HasPrefix(strings.ToLower(id), "grok-imagine-video")
+}
+
+func VendorServes(base, id string) string {
+	if id != "asr-1.0" {
+		return ""
+	}
+	endpoint, err := url.Parse(strings.TrimSpace(base))
+	if err != nil {
+		return ""
+	}
+	switch strings.ToLower(endpoint.Hostname()) {
+	case "api.minimaxi.com", "api.minimax.cn":
+		return ServesTranscription
+	}
+	return ""
 }
 
 // LiveKey names the list saved for provider by what it holds, not by
@@ -1122,6 +1140,9 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 			case "transcription":
 				serves = ServesTranscription
 			}
+		}
+		if serves == "" && !drawer && !films && !decision && headers["X-Magpie-Drawers"] == "" {
+			serves = VendorServes(url, id)
 		}
 		if !drawer && !films && !decision && serves == "" && headers["X-Magpie-Drawers"] == "" && !textModel(md) {
 			continue
