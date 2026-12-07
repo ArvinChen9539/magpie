@@ -283,3 +283,72 @@ func TestCtxModeCodexConfigWithBOM(t *testing.T) {
 		t.Errorf("ctxCodexOn = %v, %v; want true, nil", on, err)
 	}
 }
+
+func TestCtxModeCodexStoreCLI(t *testing.T) {
+	for _, name := range []string{"Store only", "PATH preferred", "no CLI"} {
+		t.Run(name, func(t *testing.T) {
+			var wantBin string
+			var fake func(string, []string) (string, error)
+			home, ran := ctxHome(t, CtxModeNode, func(name string, args []string) (string, error) { return fake(name, args) })
+			fake = ctxAgentsDo(t, home)
+			codex := &agent.Agent{ID: "codex", Bin: "codex", Dir: filepath.Join(home, ".codex"), Name: "Codex"}
+			oldDetected, oldStoreBin := detected, ctxCodexStoreBin
+			t.Cleanup(func() { detected, ctxCodexStoreBin = oldDetected, oldStoreBin })
+			detected = func() []*agent.Agent { return []*agent.Agent{codex} }
+			pathBin := codex.BinPath()
+			if pathBin == "" {
+				t.Fatal("fixture Codex CLI missing from PATH")
+			}
+			storeBin := filepath.Join(home, "WindowsApps", "OpenAI.Codex_26.1201.5006.0_x64__2p2nqsd0c76g0", "app", "resources", "codex.exe")
+			if name != "PATH preferred" {
+				t.Setenv("PATH", t.TempDir())
+				if got := codex.BinPath(); got != "" {
+					t.Fatalf("standalone Codex CLI found at %q", got)
+				}
+			}
+			ctxCodexStoreBin = func() string { return storeBin }
+			switch name {
+			case "Store only":
+				wantBin = storeBin
+			case "PATH preferred":
+				wantBin = pathBin
+				ctxCodexStoreBin = func() string {
+					t.Fatal("Store queried with Codex on PATH")
+					return ""
+				}
+			case "no CLI":
+				ctxCodexStoreBin = func() string { return "" }
+			}
+			run := ctxRun
+			ctxRun = func(bin string, env []string, args ...string) (string, error) {
+				if bin != wantBin {
+					t.Fatalf("ran %q, want %q", bin, wantBin)
+				}
+				return run(bin, env, args...)
+			}
+			row, listed := ctxAgentOf(ReadCtxMode(), "codex")
+			if listed != (wantBin != "") || row.On || row.Err != "" {
+				t.Fatalf("initial Codex row = %+v, listed = %t", row, listed)
+			}
+			if !listed {
+				if _, err := SetCtxMode("codex", true); err == nil || !strings.Contains(err.Error(), "isn't installed") {
+					t.Fatalf("enabling without a Codex CLI returned %v", err)
+				}
+				return
+			}
+			for _, on := range []bool{true, false} {
+				view, err := SetCtxMode("codex", on)
+				if err != nil {
+					t.Fatalf("SetCtxMode(codex, %t): %v", on, err)
+				}
+				if row, listed := ctxAgentOf(view, "codex"); !listed || row.On != on || row.Err != "" {
+					t.Fatalf("after switching to %t, Codex row = %+v, listed = %t", on, row, listed)
+				}
+			}
+			want := []string{"codex plugin marketplace add mksglu/context-mode", "codex plugin add context-mode@context-mode", "codex plugin remove context-mode@context-mode"}
+			if !slices.Equal(*ran, want) {
+				t.Errorf("ran %q, want %q", *ran, want)
+			}
+		})
+	}
+}

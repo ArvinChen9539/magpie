@@ -81,7 +81,7 @@ var codexReaders = func(at place) []CodexReader {
 			}
 		}
 	case "windows":
-		if pkg, _ := storeAppPackage(windowsStorePackages(), app.store, app.publisher); pkg != "" {
+		if pkg := codexStorePackage(); pkg != "" {
 			out = append(out, CodexReader{Kind: "app", Version: storeCodexVersion(windowsStorePackageRoot(pkg))})
 		}
 	case "linux":
@@ -92,20 +92,44 @@ var codexReaders = func(at place) []CodexReader {
 	return append(out, extensionCodexReaders(at.home)...)
 }
 
-// storeCodexVersion reads the Store app's own CLI, not its AppX version
-// A missing or unreadable install stays unknown to the compaction gate
-func storeCodexVersion(root string) string {
+// CodexStoreBin returns the CLI bundled with the Windows Store Codex app, if found.
+func CodexStoreBin() string {
+	if runtime.GOOS != "windows" {
+		return ""
+	}
+	pkg := codexStorePackage()
+	if pkg == "" {
+		return ""
+	}
+	return storeCodexBin(windowsStorePackageRoot(pkg))
+}
+
+func codexStorePackage() string {
+	app := desktopApps["codex"]
+	pkg, _ := storeAppPackage(windowsStorePackages(), app.store, app.publisher)
+	return pkg
+}
+
+func storeCodexBin(root string) string {
 	if !filepath.IsAbs(root) {
 		return ""
 	}
 	for _, parts := range [][]string{{root, "app", "resources", "codex.exe"}, {root, "resources", "codex.exe"}} {
 		bin := filepath.Join(parts...)
-		if _, err := os.Stat(bin); errors.Is(err, os.ErrNotExist) {
+		info, err := os.Stat(bin)
+		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		return installedVersion(bin)
+		if err == nil && info.Mode().IsRegular() {
+			return bin
+		}
+		return ""
 	}
 	return ""
+}
+
+func storeCodexVersion(root string) string {
+	return installedVersion(storeCodexBin(root))
 }
 
 // extensionCodexReaders are the Codexes the editors' OpenAI extension

@@ -132,6 +132,8 @@ func ctxKind(id string) string {
 
 var ctxMu sync.Mutex
 
+var ctxCodexStoreBin = agent.CodexStoreBin
+
 // ctxRun runs bin with args from home, with env over magpie's own and
 // node's folder on PATH (an agent's plugin install may run node). A var
 // for tests.
@@ -182,10 +184,14 @@ var ctxNode = func() (path, version string) {
 func ctxAgents() []*agent.Agent {
 	var out []*agent.Agent
 	for _, a := range detected() {
-		if _, ok := ctxLanes[ctxKind(a.ID)]; !ok || a.WSL != "" || a.CLIMissing() {
+		kind := ctxKind(a.ID)
+		if _, ok := ctxLanes[kind]; !ok || a.WSL != "" {
 			continue
 		}
-		if ctxBin(a) == "" && ctxKind(a.ID) != "pi" {
+		if kind != "codex" && a.CLIMissing() {
+			continue
+		}
+		if ctxBin(a) == "" && kind != "pi" {
 			continue
 		}
 		out = append(out, a)
@@ -206,6 +212,11 @@ func ctxBin(a *agent.Agent) string {
 			return p
 		}
 		return claudecode.Find()
+	case "codex":
+		if bin := a.BinPath(); bin != "" {
+			return bin
+		}
+		return ctxCodexStoreBin()
 	case "omp":
 		return ompBin(ompPlace{a: a})
 	case "zcode":
@@ -434,6 +445,9 @@ func ctxCodexOn(a *agent.Agent) (bool, error) {
 
 func ctxCodexSet(a *agent.Agent, on bool) error {
 	bin := ctxBin(a)
+	if bin == "" {
+		return fmt.Errorf("%s isn't installed", a.Name)
+	}
 	if !on {
 		_, err := ctxRun(bin, nil, "plugin", "remove", ctxPlugin)
 		return err

@@ -119,6 +119,13 @@ key of theirs keeps it (`TestProjectCursorHookIsScoped`,
 
 ## Constraints and failure behavior
 
+- Library › context-mode uses the standalone Codex CLI when Magpie finds
+  one. On Windows, it falls back to the Microsoft Store Codex app's bundled
+  CLI from the registered package folder. `ctxBin` resolves the command for
+  both the agent list and marketplace, install and removal commands. Codex
+  needs one of these commands to appear in the list (#9299,
+  `TestCtxModeCodexStoreCLI`).
+
 - Project sync removes complete Magpie blocks in `.gitignore` and
   `info/exclude`, keeping user lines and their original line endings.
   Files with no matching block are left untouched unless sync needs to
