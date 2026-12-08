@@ -509,8 +509,10 @@ func TestClaudeMagpieRunsFromItsCopy(t *testing.T) {
 	realApp := desktopClaudeApp
 	home, _, iso, on := isolatedSandbox(t)
 	*on = true
-	wasMac, wasFolders, wasRunning, wasSpot := restartOnMac, appFolders, running, spotlightApps
-	t.Cleanup(func() { restartOnMac, appFolders, running, spotlightApps = wasMac, wasFolders, wasRunning, wasSpot })
+	wasMac, wasWindows, wasFolders, wasRunning, wasSpot := restartOnMac, restartOnWindows, appFolders, running, spotlightApps
+	t.Cleanup(func() {
+		restartOnMac, restartOnWindows, appFolders, running, spotlightApps = wasMac, wasWindows, wasFolders, wasRunning, wasSpot
+	})
 	apps := filepath.Join(home, "Applications")
 	own := macApp(t, apps, "Claude.app", claudeDesktopApp.id, "Claude")
 	p := desktopiso.Path(home)
@@ -518,7 +520,7 @@ func TestClaudeMagpieRunsFromItsCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	twin := macApp(t, filepath.Dir(desktopiso.Copy(home)), "Claude.app", claudeDesktopApp.id, "Claude")
-	restartOnMac = true
+	restartOnMac, restartOnWindows = true, false
 	appFolders = func() []string { return []string{apps} }
 	spotlightApps = func(string) []string { return []string{twin, own} }
 	if got := realApp(); got != own {
@@ -527,16 +529,17 @@ func TestClaudeMagpieRunsFromItsCopy(t *testing.T) {
 	// Spotlight doesn't list a bundle inside another one
 	spotlightApps = func(string) []string { return []string{own} }
 	var pats []string
+	executable := filepath.Join(twin, "Contents", "MacOS", "Claude")
 	running = func(pat string) []runningProc {
 		pats = append(pats, pat)
-		cmd := twin + "/Contents/MacOS/Claude --user-data-dir=" + iso.dir3p
+		cmd := executable + " --user-data-dir=" + iso.dir3p
 		if regexp.MustCompile(pat).MatchString(cmd) {
 			return []runningProc{{time.Hour, cmd}}
 		}
 		return nil
 	}
 	c, ok := findRestartable(restartApps["claude-desktop"])
-	if !ok || c.bundle != twin || c.exe != twin+"/Contents/MacOS/Claude" {
+	if !ok || c.bundle != twin || c.exe != executable {
 		t.Fatalf("found %+v %v, want the copy (asked %q)", c, ok, pats)
 	}
 
