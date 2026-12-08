@@ -9705,8 +9705,8 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// Codex has a name for (responses_enum.go); any other client gets the
 	// reply without it
 	var enumTidy *responsesEnumTidy
-	if proto == provider.Responses && sse && !fromCodex(r.Header) && agentOf(r) != "codex" {
-		enumTidy = &responsesEnumTidy{}
+	if proto == provider.Responses && sse {
+		enumTidy = &responsesEnumTidy{keepExtensions: fromCodex(r.Header) || agentOf(r) == "codex"}
 	}
 	// out is what a filter let through, through ids, phases, toolIDs and
 	// thinkSigs

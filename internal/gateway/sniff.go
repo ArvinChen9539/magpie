@@ -132,7 +132,9 @@ func (s *usageSniffer) parse(b []byte) {
 		s.probe.see(b)
 	}
 	if s.sse && string(b) == "[DONE]" {
-		s.ended = true
+		if s.proto != provider.Responses {
+			s.ended = true
+		}
 		return
 	}
 	var t struct {

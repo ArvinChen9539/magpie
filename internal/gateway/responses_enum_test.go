@@ -29,6 +29,34 @@ var backendLeads = sse(
 	`event: response.metadata`+"\n"+`data: {"type":"response.metadata","sequence_number":5,"response_id":"r1","metadata":{"openai_chatgpt_moderation_metadata":{"generation":{},"tool_call":{},"tool_response":{}}}}`,
 	`event: response.completed`+"\n"+`data: {"type":"response.completed","response":{"id":"r1","status":"completed","usage":{"input_tokens":9,"output_tokens":2}}}`)
 
+func TestNativeResponsesDoneSentinelDoesNotEndTurn(t *testing.T) {
+	const created = `data: {"type":"response.created","response":{"id":"original","status":"in_progress","output":[]}}`
+	const partial = `data: {"type":"response.output_text.delta","delta":"partial"}`
+	const completed = `data: {"type":"response.completed","response":{"id":"original","status":"completed","output":[],"usage":{"input_tokens":5,"output_tokens":1}}}`
+	const backup = `data: {"type":"response.output_text.delta","delta":"from backup"}`
+	for _, scenario := range []struct {
+		name, primary, want, absent string
+	}{
+		{"before output", sse(created, "data: [DONE]"), "from backup", "response.failed"},
+		{"after output", sse(created, partial, "data: [DONE]"), "response.failed", "from backup"},
+		{"completed", sse(created, partial, completed, "data: [DONE]"), "response.completed", "response.failed"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			fresh(t)
+			scriptedOn(t, "a", provider.Responses, &scripted{replies: []reply{{200, "text/event-stream", scenario.primary}}})
+			scriptedOn(t, "b", provider.Responses, &scripted{replies: []reply{{200, "text/event-stream", sse(created, backup, completed)}}})
+			if err := provider.SaveGroup(provider.Group{Name: "G", Members: []string{"a/m", "b/m"}, Routing: provider.Ordered}); err != nil {
+				t.Fatal(err)
+			}
+			code, body := leadTurn(t, `{"model":"group/g","stream":true,"input":"hi"}`, "", "magpie")
+			if code != 200 || !strings.Contains(body, scenario.want) || strings.Contains(body, scenario.absent) || strings.Contains(body, "[DONE]") ||
+				(scenario.name != "before output" && !strings.Contains(body, "partial")) {
+				t.Fatalf("native reply: HTTP %d %s", code, body)
+			}
+		})
+	}
+}
+
 // leadSignIn puts one ChatGPT sign-in in a temp home and points the
 // backend at f, as the ChatGPT answers come from there.
 func leadSignIn(t *testing.T, f http.Handler) {

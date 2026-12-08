@@ -76,7 +76,8 @@ var responsesEnum = map[string]struct{}{
 // events and reads its limits from them, so its own request still gets every
 // event as it came.
 type responsesEnumTidy struct {
-	buf []byte
+	buf            []byte
+	keepExtensions bool
 }
 
 func (t *responsesEnumTidy) write(b []byte) []byte {
@@ -89,6 +90,9 @@ func (t *responsesEnumTidy) write(b []byte) []byte {
 func (t *responsesEnumTidy) flush() []byte {
 	b := t.buf
 	t.buf = nil
+	if responsesChatSentinel(b) {
+		return nil
+	}
 	return b
 }
 
@@ -96,13 +100,20 @@ func (t *responsesEnumTidy) flush() []byte {
 // keepalive goes on as an SSE comment, which every client skips, so a quiet
 // upstream's heartbeat still keeps the client's idle timer from running out.
 func (t *responsesEnumTidy) event(ev []byte) []byte {
-	if responsesEnumAllowed(ev) {
+	if responsesChatSentinel(ev) {
+		return nil
+	}
+	if t.keepExtensions || responsesEnumAllowed(ev) {
 		return ev
 	}
 	if sseEventName(ev) == "keepalive" {
 		return []byte(": keepalive\n\n")
 	}
 	return nil
+}
+
+func responsesChatSentinel(ev []byte) bool {
+	return bytes.Contains(ev, []byte("[DONE]")) && bytes.Equal(bytes.TrimSpace(eventData(ev)), []byte("[DONE]"))
 }
 
 // responsesEnumAllowed says an event may go to a Responses client: its SSE
