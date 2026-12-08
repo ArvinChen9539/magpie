@@ -45,7 +45,10 @@ function controlClashes(root) {
     const cs = getComputedStyle(e);
     if (cs.pointerEvents === "none" || cs.visibility !== "visible") continue;
     let gone = false;
-    for (let n = e; n && !gone; n = n.parentElement) if (getComputedStyle(n).display === "none") gone = true;
+    for (let ancestor = e; ancestor && !gone; ancestor = ancestor.parentElement) {
+      if (getComputedStyle(ancestor).display === "none") gone = true;
+      if (ancestor.matches("details:not([open])") && !ancestor.querySelector(":scope > summary")?.contains(e)) gone = true;
+    }
     if (gone) continue;
     // a control inside another (a field's clear button) is its own part
     const s = seen(e);
