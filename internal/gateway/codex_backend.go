@@ -160,6 +160,9 @@ func (s *Server) codexBackend(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if to := codexPredictionsTo(r.Header, body, false, session); to != "" {
+				if to == model {
+					r = r.WithContext(context.WithValue(r.Context(), predictionRelayKey{}, model))
+				}
 				s.codexPrediction(w, r, body, to)
 				return
 			}

@@ -163,6 +163,62 @@ func TestCodexPredictionOnMagpie(t *testing.T) {
 	}
 }
 
+func TestCodexPredictionKeepsSameRelayTools(t *testing.T) {
+	upstream := &threadToolsUp{t: t, answer: func(bool) string {
+		return sse(`data: {"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"{\"suggestion\":\"Run it\"}","annotations":[]}]}],"usage":{"input_tokens":30,"output_tokens":4}}}`)
+	}}
+	sideUpstream(t, provider.Responses, upstream)
+	relay, err := provider.Find("fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	relay.CodexAsSent = true
+	if err := provider.Save(*relay); err != nil {
+		t.Fatal(err)
+	}
+	const tool = `{"type":"function","name":"spawn_agent","description":"Available model overrides: none.","parameters":{"type":"object","properties":{"model":{"type":"string"}}}}`
+	body := sideTurnBody(false, predictionSchema, tool)
+	server := New()
+	send := func(source string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, CodexPath+"/responses", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer chatgpt-token")
+		req.Header.Set("User-Agent", "codex_cli_rs/0.174.0")
+		if source != "" {
+			req.Header.Set("x-codex-turn-metadata", `{"thread_source":"`+source+`","forked_from_thread_id":"main-chat"}`)
+		}
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", source, rec.Code, rec.Body.String())
+		}
+	}
+	tools := func() string {
+		got, found, _ := topMember(upstream.last(), "tools")
+		if !found {
+			t.Fatal("the upstream has no tools")
+		}
+		return string(got)
+	}
+	send("")
+	want := tools()
+	if !strings.Contains(want, spawnMore) {
+		t.Fatalf("main turn has no added model choices: %s", want)
+	}
+	send("composer_predictions")
+	if got := tools(); got != want {
+		t.Fatalf("prediction tools = %s, main turn tools = %s", got, want)
+	}
+	relay.CodexAsSent = false
+	if err := provider.Save(*relay); err != nil {
+		t.Fatal(err)
+	}
+	send("composer_predictions")
+	if got := sideOffered(t, upstream.last()); len(got) != 0 {
+		t.Fatalf("ordinary relay's prediction offered tools %v", got)
+	}
+}
+
 func TestPredictionJSON(t *testing.T) {
 	for in, want := range map[string]struct {
 		out string

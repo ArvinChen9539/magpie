@@ -606,7 +606,11 @@ ChatGPT sign-in, with `thread_source` `composer_predictions`. Each one reads
 the whole conversation again. `CodexPredictions` selects where they go: empty
 sends them as Codex asked, `off` answers `{"suggestion":null}` from magpie
 and sends nothing (`sentNowhere`, as title Off mode), and a model id sends
-them to that model. `codexPredictionsTo` and `codexPrediction` own this, at
+them to that model. A prediction through the Codex backend to the same
+direct relay configured to take Codex requests as sent gets the same
+`spawn_agent` model description as the main turn (#9418). The enrichment
+is limited to that destination and requires an unrestricted caller.
+`codexPredictionsTo` and `codexPrediction` own this, at
 the same two entrypoints. A model's answer reaches Codex only as the
 `{"suggestion": string|null}` object it asked for (`predictionJSON`): plain
 text is never taken as a suggestion, as Codex would put it in the user's
