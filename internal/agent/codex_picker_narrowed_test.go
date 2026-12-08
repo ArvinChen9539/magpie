@@ -112,4 +112,85 @@ func TestCodexPickerFollowsItsList(t *testing.T) {
 	if got := own("model"); !slices.Equal(got, []string{"gpt-a", "gpt-b", "gpt-c", "gpt-d"}) {
 		t.Errorf("not narrowed, routed: model offers %v", got)
 	}
+
+	t.Run("WSL stops and resumes", func(t *testing.T) {
+		if err := provider.SetHiddenModels("codex", []string{ids["gpt-a"], ids["gpt-c"], ids["gpt-d"]}); err != nil {
+			t.Fatal(err)
+		}
+		root := t.TempDir()
+		path := filepath.Join(root, "home", "fixture", ".codex", "config.toml")
+		peerRoot := t.TempDir()
+		peerPath := filepath.Join(peerRoot, "home", "fixture", ".codex", "config.toml")
+		const native = "model = \"gpt-a\"\n[agents]\ndefault_subagent_model = \"gpt-c\"\n[memories]\nextract_model = \"gpt-c\"\nconsolidation_model = \"gpt-c\"\n"
+		const probe = "home:/home/fixture\ndir:.codex\n"
+		asked, opened := fakeWSL(t, "Fixture\nPeer\n", "Fixture\nPeer\n", map[string]string{"Fixture": probe, "Peer": probe}, map[string]string{"Fixture": root, "Peer": peerRoot})
+		options := func(agent *Agent, field string) []string {
+			t.Helper()
+			var out []string
+			for _, choice := range agent.Field(field).Options(nil) {
+				model := choice.Value
+				if bare := codexOwnOf(model); bare != "" {
+					model = bare
+				}
+				if strings.HasPrefix(model, "gpt-") && !slices.Contains(out, model) {
+					out = append(out, model)
+				}
+			}
+			slices.Sort(out)
+			return out
+		}
+		file(t, path, "model_provider = \"magpie\"\n"+native)
+		file(t, peerPath, strings.Replace(native, "gpt-a", "gpt-d", 1))
+		distros := wslDistros()
+		if len(distros) != 2 || distros[0].Name != "Fixture" || distros[1].Name != "Peer" {
+			t.Fatalf("unexpected distros: %+v", distros)
+		}
+		running, peer := distros[0], distros[1]
+		live := wslCodex(running)
+		live.Values()
+		wslCodex(peer).Values()
+		wslSave()
+		file(t, path, "broken = [\n")
+		live.Field("model").Options(nil)
+		wslSave()
+		setRunning := func(on bool) {
+			wsl.Lock()
+			wsl.running[running.Name] = on
+			wsl.Unlock()
+		}
+		stopped := running
+		stopped.Running = false
+		peer.Running = false
+		setRunning(false)
+		wsl.Lock()
+		wsl.running[peer.Name] = false
+		wsl.seen = nil
+		wslLoadLocked()
+		wsl.Unlock()
+		*asked, *opened = nil, nil
+		for _, target := range []*Agent{wslCodex(stopped), live} {
+			for field, want := range map[string][]string{"model": {"gpt-a", "gpt-b"}, "subagent": {"gpt-b", "gpt-c"}, "memories": {"gpt-b", "gpt-c"}} {
+				if got := options(target, field); !slices.Equal(got, want) {
+					t.Errorf("stopped %s options = %v, want %v", field, got, want)
+				}
+			}
+		}
+		peerAgent := wslCodex(peer)
+		if got := peerAgent.Field("model").Get(); got != "gpt-d" {
+			t.Errorf("peer's cached model = %q, want gpt-d", got)
+		}
+		if got := options(peerAgent, "model"); !slices.Equal(got, []string{"gpt-a", "gpt-b", "gpt-c", "gpt-d"}) {
+			t.Errorf("direct peer offered %v", got)
+		}
+		if len(*asked) != 0 || len(*opened) != 0 {
+			t.Fatalf("stopped picker asked %v or opened %v", *asked, *opened)
+		}
+		file(t, path, native)
+		setRunning(true)
+		live.Values()
+		setRunning(false)
+		if got := options(wslCodex(stopped), "model"); !slices.Equal(got, []string{"gpt-a", "gpt-b", "gpt-c", "gpt-d"}) {
+			t.Errorf("direct Codex after stopping offered %v", got)
+		}
+	})
 }

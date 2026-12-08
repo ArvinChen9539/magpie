@@ -491,16 +491,6 @@ var wslKinds = []wslKind{
 		restart: newNotice("{agent} in WSL {distro} builds its model list at start-up — restart it, the app-server its sessions share ({command} there) and the Codex app's WSL connection to see this."),
 		asleep: func(key string) func(map[string]string) []Option {
 			switch key {
-			case "model", "subagent", "memories":
-				return func(map[string]string) []Option {
-					// over several accounts magpie routes, so they are
-					// offered via magpie too, as on a live Codex (#1603)
-					if codexFailover() {
-						return withVia(group("OpenAI", codexNamed(ownCodex())), "codex", "")
-					}
-					own := codexInMagpie(group("OpenAI", codexNamed(ownCodex())))
-					return append(own, codexViaMagpieFor(own)...)
-				}
 			case "effort":
 				return func(cur map[string]string) []Option {
 					return codexEfforts(append(catalog.Codex(), magpieModels("codex")...), cur["model"])
@@ -1112,8 +1102,21 @@ func wslAgent(k wslKind, d distro) *Agent {
 				return wslLastSeen(d.Name, key)
 			}
 			v := get()
+			if k.id == "codex" && key == "model" {
+				rememberWSLCodexRoute(d.Name, a.Path, at)
+			}
 			wslRemember(d.Name, key, v)
 			return v
+		}
+		if k.id == "codex" && wslCodexPicker(f.Key) {
+			options, stopped := f.Options, wslCodexAsleepOptions(d.Name, f.Key)
+			f.Options = func(cur map[string]string) []Option {
+				if !d.live() {
+					return stopped(cur)
+				}
+				rememberWSLCodexRoute(d.Name, a.Path, at)
+				return options(cur)
+			}
 		}
 	}
 	if sync := a.Sync; sync != nil {
@@ -1121,7 +1124,11 @@ func wslAgent(k wslKind, d distro) *Agent {
 			if !d.live() {
 				return nil // its files get the catalog once it runs
 			}
-			return sync()
+			err := sync()
+			if err == nil && k.id == "codex" && d.live() {
+				rememberWSLCodexRoute(d.Name, a.Path, at)
+			}
+			return err
 		}
 	}
 	if check := a.Check; check != nil {
@@ -1304,12 +1311,16 @@ func asleep(live *Agent, k wslKind, d distro) *Agent {
 				// ~/.kimi) is theirs to say, not the defaults it was built on
 				w := d
 				w.Running = true
-				warm := k.in(w.place(live.ID))
+				at := w.place(live.ID)
+				warm := k.in(at)
 				wf := warm.Field(key)
 				if wf == nil || wf.Set == nil {
 					return fmt.Errorf("%s has no %s", live.Name, key)
 				}
 				err := wf.Set(v)
+				if k.id == "codex" {
+					rememberWSLCodexRoute(d.Name, warm.Path, at)
+				}
 				// a model settles the effort too
 				for _, f := range warm.Fields {
 					wslRemember(d.Name, k.memo(f.Key), f.Get())
@@ -1321,6 +1332,9 @@ func asleep(live *Agent, k wslKind, d distro) *Agent {
 			if o := k.asleep(key); o != nil {
 				f.Options = o
 			}
+		}
+		if k.id == "codex" && wslCodexPicker(key) {
+			f.Options = wslCodexAsleepOptions(d.Name, key)
 		}
 		// Claude Code's claude.ai sign-in is kept only where the gateway
 		// takes any key, which the distro's address says without its files

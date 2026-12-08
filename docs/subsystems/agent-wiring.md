@@ -327,6 +327,13 @@ must be running before these controls can read or write its settings.
 Removing Codex's `openai_base_url` or a legacy mirror failover endpoint
 restores the file, but an open process or thread can retain the old URL.
 [`codex_quit_relay.go`](../../internal/agent/codex_quit_relay.go)'s
+### Codex model picks while WSL is stopped
+
+When the distro is running, magpie remembers whether its Codex uses this
+gateway. The stopped picker for that distro applies the saved model
+visibility only if it was routed, keeping the selected model available.
+The stopped picker reads the saved state without starting WSL (#9231).
+
 `rememberCodexRelay` records a successful removal in stash `codex.relay`:
 `addr` is the removed gateway's host and port, and `before` is the removal
 time as Unix nanoseconds. It is separate from the connected, disconnected

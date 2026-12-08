@@ -1766,8 +1766,8 @@ func codexIn(at place) *Agent {
 			// is set to: it offered every one via magpie while Codex's
 			// /model and the Codex app showed three, and the user took the
 			// ones ticked here for Codex's (n1ght-ow, #9219)
-			if off := provider.CodexNativeHidden(); through && len(off) > 0 {
-				own = slices.DeleteFunc(own, func(o Option) bool { return off[o.Value] && o.Value != keep })
+			if through {
+				own = codexPickerVisible(own, keep)
 			}
 			// with magpie Codex's provider (magpie API, or a magpie model
 			// picked with no ChatGPT sign-in beside it), Codex's own models
@@ -2780,6 +2780,14 @@ func codexIn(at place) *Agent {
 	// in a distro too: its way to Windows moves (wslFindVia)
 	a.move = func(from, to string) error { return codexMoveGateway(path, from, to) }
 	return a
+}
+
+func codexPickerVisible(own []Option, keep string) []Option {
+	off := provider.CodexNativeHidden()
+	if len(off) == 0 {
+		return own
+	}
+	return slices.DeleteFunc(own, func(o Option) bool { return off[o.Value] && o.Value != keep })
 }
 
 // codexGatewayLogin is Codex's sign-in field set to Always magpie (labelled
