@@ -1150,6 +1150,8 @@ func TestHermesProfilesAreAgents(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+	t.Setenv("PATH", t.TempDir())
 	t.Setenv("HERMES_HOME", "")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
@@ -1161,7 +1163,7 @@ func TestHermesProfilesAreAgents(t *testing.T) {
 		return p
 	}
 	write("config.yaml", "model:\n  default: anthropic/claude-opus-5\n  provider: openrouter\n")
-	write("hermes-agent/run_agent.py", "")
+	checkout := write("hermes-agent/run_agent.py", "")
 	coder := write("profiles/coder/config.yaml", "model:\n  default: kimi-k3\n  provider: moonshot\n")
 	write("profiles/old/config.yaml", "model:\n  default: x\n")
 	write("profiles/.deleted/old", "")
@@ -1177,7 +1179,12 @@ func TestHermesProfilesAreAgents(t *testing.T) {
 		t.Fatalf("agents %v", got)
 	}
 	// Hermes uninstalled, its folder left behind: no profile is an agent
-	os.RemoveAll(filepath.Join(root, "hermes-agent"))
+	if err := os.Remove(checkout); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Dir(checkout)); err != nil {
+		t.Fatal(err)
+	}
 	if got := ids(); len(got) != 1 {
 		t.Fatalf("with Hermes gone: %v", got)
 	}

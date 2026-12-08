@@ -3,6 +3,7 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -162,14 +163,38 @@ func TestOCROwnPick(t *testing.T) {
 // `ocr` names other programs too: only one under a folder named for Open
 // Code Review is its.
 func TestOCRNotOurs(t *testing.T) {
-	for bin, ours := range map[string]bool{
-		"/usr/local/lib/node_modules/@alibaba-group/open-code-review/bin/ocr": true,
-		"/home/u/.opencodereview/bin/ocr":                                     true,
-		"/usr/bin/ocr":                                                        false,
-		"/opt/homebrew/bin/ocr":                                               false,
+	for _, fixture := range []struct {
+		name   string
+		target string
+		ours   bool
+	}{
+		{"npm", "node_modules/@alibaba-group/open-code-review/bin/ocr", true},
+		{"standalone", ".opencodereview/bin/ocr", true},
+		{"other", "Cellar/another-tool/bin/ocr", false},
 	} {
-		if got := !ocrNotOurs(bin); got != ours {
-			t.Errorf("%s: ours %v, want %v", bin, got, ours)
-		}
+		t.Run(fixture.name, func(t *testing.T) {
+			root := t.TempDir()
+			target := filepath.Join(root, fixture.target)
+			writeFile(t, target, "")
+			if got := !ocrNotOurs(target); got != fixture.ours {
+				t.Errorf("direct executable: ours %v, want %v", got, fixture.ours)
+			}
+			t.Run("symlink", func(t *testing.T) {
+				bin := filepath.Join(root, "bin")
+				if err := os.Mkdir(bin, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				link := filepath.Join(bin, "ocr")
+				if err := os.Symlink(filepath.Join("..", fixture.target), link); err != nil {
+					if runtime.GOOS == "windows" {
+						t.Skipf("symlink unavailable: %v", err)
+					}
+					t.Fatal(err)
+				}
+				if got := !ocrNotOurs(link); got != fixture.ours {
+					t.Errorf("linked executable: ours %v, want %v", got, fixture.ours)
+				}
+			})
+		})
 	}
 }
