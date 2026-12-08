@@ -10,7 +10,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { reach } = require("./reader.cjs");
+const { wheelTo } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const now = new Date();
@@ -48,8 +48,8 @@ function serve(lang, lifted) {
       const d = url.searchParams.get("day");
       return json({ cut: false, days: [{ day, requests: routes.length }], routes: d ? routes : [] });
     }
-    if (url.pathname === "/api/gateway/unrest") {
-      lifted.push(JSON.parse(route.request().postData() || "{}"));
+    if (url.pathname === "/api/gateway/unrest" && route.request().method() === "POST") {
+      lifted.push(route.request().postDataJSON());
       return json({ lifted: true });
     }
     if (url.pathname === "/api/groups") return json({ groups: [] });
@@ -93,7 +93,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator(".rt-req").first().waitFor();
         await page.locator(".rt-req").first().click();
         await page.locator(".rt-steps li").first().waitFor();
-        await page.waitForTimeout(300);
         const w = want[lang];
         const steps = await page.locator(".rt-steps li").evaluateAll((ls) => ls.map((l) => [l.className, l.textContent]));
         // the try: the label, and why it rests as long as it does
@@ -119,11 +118,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // scrolled to where a reader sees it, it is the button under the
         // pointer, not the footer
         // a reader scrolls down to it with the wheel
-        await reach(page, go);
-        await go.click();
-        // the lift once it is posted: a fixed pause read it before the
-        // post reached the fake on a busy machine
-        for (let i = 0; i < 100 && !lifted.length; i++) await new Promise((r) => setTimeout(r, 50));
+        await wheelTo(page, go, 700);
+        const [unrest] = await Promise.all([
+          page.waitForResponse((response) => new URL(response.url()).pathname === "/api/gateway/unrest" && response.request().method() === "POST", { timeout: 15000 }),
+          go.click(),
+        ]);
+        assert.equal(unrest.ok(), true);
         assert.deepEqual(lifted, [{ key: rest.key }]);
         assert.deepEqual(errors, []);
       });
