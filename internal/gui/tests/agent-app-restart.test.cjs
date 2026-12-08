@@ -17,6 +17,7 @@ const model = (value) => [{ key: "model", label: "model", value, options: [{ val
 const workbuddy = { id: "workbuddy", name: "WorkBuddy", icon: "generic", path: "/fixture/models.json", wired: true, fields: model("deepseek-v4"), appRestart: { since: days(1) } };
 // disconnected in magpie, the app still runs on magpie's settings
 const claude = { id: "claude-desktop", name: "Claude Desktop", icon: "generic", path: "/fixture/claude", wired: false, fields: model(""), appRestart: { since: days(1) } };
+const tinycast = { id: "tinycast", name: "Tinycast", icon: "generic", path: "/fixture/tinycast.plist", wired: true, fields: [], appRestart: { since: days(1) } };
 
 const words = {
   en: { restart: "Restart", cancel: "Cancel", line: "Connected · restart WorkBuddy to use it", done: "WorkBuddy restarted", still: "WorkBuddy is still open; it may be asking something in its window." },
@@ -26,9 +27,10 @@ const words = {
   de: { restart: "Neu starten", cancel: "Abbrechen", line: "Verbunden · WorkBuddy neu starten, um es zu nutzen", done: "WorkBuddy neu gestartet", still: "WorkBuddy" },
 };
 const stillOpen = "WorkBuddy is still open; it may be asking something in its window. Answer it there, or quit it, then open it again.";
+const alreadyCurrent = "Tinycast isn't running on the old settings any more.";
 
 function serve(lang, calls, fail) {
-  let agents = [workbuddy, claude];
+  let agents = fail === "stale" ? [tinycast, claude] : [workbuddy, claude];
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data, status = 200) => route.fulfill({ status, json: data });
@@ -38,6 +40,10 @@ function serve(lang, calls, fail) {
     if (url.pathname.startsWith("/api/agents/restart/")) {
       const id = url.pathname.split("/").pop();
       calls.push(route.request().method() + " " + id);
+      if (fail === "stale") {
+        agents = agents.map((a) => (a.id === id ? { ...a, appRestart: undefined } : a));
+        return json({ error: alreadyCurrent }, 409);
+      }
       if (fail) return json({ error: stillOpen }, 409);
       agents = agents.map((a) => (a.id === id ? { ...a, appRestart: undefined } : a));
       return json(st());
@@ -135,6 +141,30 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       else assert.notEqual(said, stillOpen, "not translated");
       assert.equal(await go.isDisabled(), false, "the button comes back for another try");
       assert.deepEqual(calls, ["POST workbuddy"]);
+      assert.deepEqual(errors, []);
+    });
+
+    test(`${engine} ${lang}: Tinycast's refused restart refreshes a stale row`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const page = await browser.newPage({ viewport: { width: 440, height: 800 }, reducedMotion: "reduce" });
+      page.setDefaultTimeout(5000);
+      const calls = [], errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", serve(lang, calls, "stale"));
+      await page.goto("http://magpie.test/?view=agents");
+      const go = page.locator(`${row("tinycast")} .ag-restart`);
+      await go.click();
+      await page.locator("dialog.action-confirm[open] button.primary").click();
+      const status = page.locator("#status.err");
+      await status.waitFor();
+      const said = await status.textContent();
+      assert.ok(said.includes("Tinycast"), said);
+      if (lang === "en") assert.equal(said, alreadyCurrent);
+      else assert.notEqual(said, alreadyCurrent, "not translated");
+      assert.equal(await go.count(), 0, "Tinycast's stale Restart went away");
+      assert.equal(await page.locator(`${row("claude-desktop")} .ag-restart`).count(), 1);
+      assert.deepEqual(calls, ["POST tinycast"]);
       assert.deepEqual(errors, []);
     });
   }

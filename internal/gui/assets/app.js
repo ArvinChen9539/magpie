@@ -2252,6 +2252,7 @@ function appRestart(a) {
       renderAgents();
       status(t("{agent} restarted", { agent: a.name }));
     } catch (err) {
+      await load();
       if (go.isConnected) { go.disabled = false; glyphBusy(go, false); }
       status(tNotice(err.message), "err");
     }

@@ -28,6 +28,11 @@ changes no secondary home's config, sign-in, thread or stash, and does not
 fetch its native model list. The tests are `TestCodexOtherHomes*` and
 `TestCodexCatalogHomesInAccountContainers`.
 
+When the restart request for a desktop agent fails, the Agents page reads
+fresh state before it shows the error. A restart control from an earlier
+state disappears once the agent no longer reports a pending restart
+(`#8945`, `agent-app-restart.test.cjs`).
+
 ## Responsibilities and sources of truth
 
 | Part | Responsibility | Source |
