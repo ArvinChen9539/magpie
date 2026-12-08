@@ -362,14 +362,12 @@ func TestRealtimeMasked(t *testing.T) {
 // with a 429 before the vendor is asked. With the key limits plugin off,
 // a limited key opens none (503).
 func TestRealtimeHeldToKeyLimit(t *testing.T) {
-	u, _, ts := rtServe(t)
+	u, server, ts := rtServe(t)
+	server.realtimeKeyInterval = 20 * time.Millisecond
 	t.Setenv("MAGPIE_ADDR", "")
 	t.Setenv("MAGPIE_PUBLIC_URL", "")
 	budget.Forget()
 	pinLimitClock(t)
-	was := realtimeKeyCheck
-	realtimeKeyCheck = 20 * time.Millisecond
-	t.Cleanup(func() { realtimeKeyCheck = was })
 	keys, secrets := newCaller(t, "Capped")
 	setLimit(t, keys[0].ID, &access.Limit{Period: "day", Tokens: 50}) // one response.done is 60 in and 20 out
 	const plan = "/v1/realtime?model=plan/qwen-audio-3.0-realtime-plus"

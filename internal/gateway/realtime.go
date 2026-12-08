@@ -44,13 +44,9 @@ import (
 // (…/compatible-mode/v1) at /api-ws/v1/realtime on the same host, any
 // other at base + /realtime (OpenAI's /v1/realtime).
 
-var (
-	// realtimeDial bounds the upstream handshake
-	realtimeDial = 30 * time.Second
-	// realtimeKeyCheck is how often a session opened with a gateway key
-	// looks whether the key is still on
-	realtimeKeyCheck = 5 * time.Second
-)
+var realtimeDial = 30 * time.Second
+
+const realtimeKeyCheck = 5 * time.Second
 
 // realtimeReadLimit is the largest frame read either way: a few seconds
 // of base64 audio is well under it.
@@ -288,8 +284,12 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 	// a session opened with a gateway key ends once the key isn't on, or
 	// its limit is spent (keyLimited let it in while it had some left)
 	if keyWho := access.Caller(r.Context()); keyWho.KeyID != "" {
+		interval := s.realtimeKeyInterval
+		if interval <= 0 {
+			interval = realtimeKeyCheck
+		}
 		go func() {
-			t := time.NewTicker(realtimeKeyCheck)
+			t := time.NewTicker(interval)
 			defer t.Stop()
 			for {
 				select {

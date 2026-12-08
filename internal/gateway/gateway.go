@@ -750,7 +750,8 @@ type Server struct {
 	// sockets are the Responses WebSockets being served (responses_ws.go)
 	sockets clientSockets
 	// realtimes are the Realtime API sessions being served (realtime.go)
-	realtimes realtimeSessions
+	realtimes           realtimeSessions
+	realtimeKeyInterval time.Duration
 	// what it serves other computers TLS with, nil without (tls.go)
 	tls *tlsServer
 	// the images described for models that can't see them (vision.go);
