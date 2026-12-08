@@ -107,6 +107,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         else await page.locator("button", { hasText: w["New group"] }).first().click();
         await page.locator(".rt-gedit").waitFor();
         await openAdvanced(page); // its rows are measured too
+        if (!withOne) {
+          const effort = page.locator('.rt-gedit .segs[data-kind="|auto"]');
+          assert.equal(await effort.locator('button[data-seg=""]').getAttribute("aria-pressed"), "true", "the new group follows the agent's effort");
+        }
         if (withOne) await page.locator(".rt-gedit .rt-pats .fbrow").first().waitFor();
         const rows = await page.evaluate(measure);
         assert.ok(rows.length >= 10, `the editor's rows: ${JSON.stringify(rows)}`);
