@@ -1211,18 +1211,42 @@ func CodexTiersWith(m *catalog.Model, e Entry, members func(id string) []Member,
 // of no sign-in on the Responses API, which may seal a V2 lead's subagent
 // tasks as the ChatGPT backend does (#1109). A ChatGPT account's model says
 // so already (codex/, a group's Fast); another account's (Copilot) seals
-// none.
+// none. It also carries a group's tool evidence into the Codex catalog.
 func CodexSeals(m *catalog.Model, e Entry, members func(id string) []Member) {
 	if e.Group == "" {
 		m.Seals = CodexMaySeal(*e.Provider)
 		return
 	}
+	m.CodexToolMembers = e.codexToolMembers
 	for _, mb := range members(e.ID) {
 		if CodexMaySeal(mb.Provider) {
 			m.Seals = true
 			return
 		}
 	}
+}
+
+func groupCodexToolSources(members []Member, entries []Entry, find entryOf) []catalog.CodexToolSource {
+	var sources []catalog.CodexToolSource
+	for _, member := range members {
+		p := member.Provider
+		if p.Account != nil && p.Account.Agent == "codex" {
+			sources = append(sources, catalog.CodexToolSource{CacheSlug: p.OwnModelID(member.Model)})
+			continue
+		}
+		index := find(p.ID, member.Model)
+		if index < 0 {
+			return nil
+		}
+		var metadata struct {
+			Tools []string `json:"experimental_supported_tools"`
+		}
+		if raw := entries[index].Codex; len(raw) == 0 || json.Unmarshal(raw, &metadata) != nil || len(metadata.Tools) == 0 {
+			return nil
+		}
+		sources = append(sources, catalog.CodexToolSource{Tools: metadata.Tools})
+	}
+	return sources
 }
 
 // CodexMaySeal says p is a no-sign-in Responses relay that can seal a

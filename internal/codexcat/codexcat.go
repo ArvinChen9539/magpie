@@ -406,6 +406,7 @@ func EntriesAt(ms []catalog.Model, after int, effort string) []any {
 
 func entriesAt(ms []catalog.Model, after int, effort string) []any {
 	own := CacheEntries()
+	cache := func() map[string]map[string]any { return own }
 	v1 := V1()
 	work := settings.Load().ForAgent("codex")
 	autoReview := AutoReviewModel()
@@ -434,7 +435,7 @@ func entriesAt(ms []catalog.Model, after int, effort string) []any {
 			Slug: m.ID, DisplayName: shownName(m), Description: m.Name + " via magpie",
 			Instructions: text, Messages: msgs, Efforts: []level{},
 			Shell: "unified_exec", Visibility: "list", InAPI: true, Priority: after + i + 1,
-			ApplyPatch: "freeform", Tools: []string{}, Modalities: []string{"text"},
+			ApplyPatch: "freeform", Tools: sharedTools(m.CodexToolMembers, cache), Modalities: []string{"text"},
 			Tiers: []tier{}, SearchTool: true, Parallel: true,
 			AutoReview: autoReview, EffectivePct: effectivePct,
 		}
@@ -1105,25 +1106,11 @@ func FitOwn(entries []any, used []string, own func(slug string) bool) {
 // CacheEntries is Codex's own models, as models_cache.json describes them
 // for the ChatGPT account it last asked with, by slug.
 func CacheEntries() map[string]map[string]any {
-	b, err := os.ReadFile(catalog.CodexModelsCache())
-	if err != nil {
+	out, etag := readCacheEntries()
+	if out == nil {
 		return nil
 	}
-	var cache struct {
-		ETag   string           `json:"etag"`
-		Models []map[string]any `json:"models"`
-	}
-	if json.Unmarshal(b, &cache) != nil {
-		return nil
-	}
-	out := map[string]map[string]any{}
-	for _, m := range cache.Models {
-		desc, _ := m["description"].(string)
-		if slug, _ := m["slug"].(string); slug != "" && !catalog.MagpieAdded(cache.ETag, slug, desc) {
-			out[slug] = m
-		}
-	}
-	if MarkedV1(cache.ETag) {
+	if MarkedV1(etag) {
 		// the versions in it are magpie's, written over the backend's: the
 		// backend's go back, so a list made from this cache after the
 		// setting is turned off says what the backend did
@@ -1144,6 +1131,28 @@ func CacheEntries() map[string]map[string]any {
 		}))
 	}
 	return out
+}
+
+func readCacheEntries() (map[string]map[string]any, string) {
+	b, err := os.ReadFile(catalog.CodexModelsCache())
+	if err != nil {
+		return nil, ""
+	}
+	var cache struct {
+		ETag   string           `json:"etag"`
+		Models []map[string]any `json:"models"`
+	}
+	if json.Unmarshal(b, &cache) != nil {
+		return nil, ""
+	}
+	out := map[string]map[string]any{}
+	for _, m := range cache.Models {
+		desc, _ := m["description"].(string)
+		if slug, _ := m["slug"].(string); slug != "" && !catalog.MagpieAdded(cache.ETag, slug, desc) {
+			out[slug] = m
+		}
+	}
+	return out, cache.ETag
 }
 
 // Codex picks a thread's multi-agent tools by its model's entry: its
@@ -1525,6 +1534,16 @@ func Cap(e map[string]any, n int) {
 // Tag names a list of magpie's models: another list, another tag.
 func Tag(ms []catalog.Model) string {
 	b, _ := json.Marshal(ms)
+	cache := sync.OnceValue(func() map[string]map[string]any {
+		own, _ := readCacheEntries()
+		return own
+	})
+	for _, m := range ms {
+		if tools := sharedTools(m.CodexToolMembers, cache); len(tools) > 0 {
+			row, _ := json.Marshal([2]any{m.ID, tools})
+			b = append(b, row...)
+		}
+	}
 	b = append(b, catalogFormat...)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:6])
@@ -1544,8 +1563,8 @@ func UsedTag(used []string) string {
 // shape, so a Codex holding the list magpie gave before asks again: v2 put
 // the window in context_window and the threshold in
 // auto_compact_token_limit (10-30); v3 offered Ultra on another vendor's
-// models that reason (ultraHere).
-const catalogFormat = "v3"
+// models that reason (ultraHere). v4 gives groups their shared tools.
+const catalogFormat = "v4"
 
 // tagMark is where a tag starts in an ETag magpie made.
 const tagMark = "+magpie-"

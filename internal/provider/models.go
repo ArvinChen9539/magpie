@@ -4043,7 +4043,8 @@ type Entry struct {
 	Released string `json:"-"`
 	// Codex is the entry the provider's own list gives the model in
 	// Codex's shape (catalog.Model's), handed to Codex as it is
-	Codex json.RawMessage `json:"-"`
+	Codex            json.RawMessage `json:"-"`
+	codexToolMembers []catalog.CodexToolSource
 	// AlwaysThinks, DynamicTools and DefaultEffort are what the provider's
 	// own list says of the model (catalog.Model's): it always thinks, it
 	// loads tools mid-conversation, it thinks at this effort unasked.

@@ -243,7 +243,15 @@ type Model struct {
 	// from models.dev (ctopsc on Discord). Its context_window,
 	// max_context_window, input_modalities and reasoning levels are read
 	// into the fields above too, so the rest of magpie says what it says.
-	Codex json.RawMessage `json:",omitempty"`
+	Codex            json.RawMessage   `json:",omitempty"`
+	CodexToolMembers []CodexToolSource `json:"-"`
+}
+
+// CodexToolSource is a group member's experimental tools from its own
+// provider's list, or its exact slug in the local ChatGPT model cache.
+type CodexToolSource struct {
+	Tools     []string
+	CacheSlug string
 }
 
 // CodexLevels are the efforts of a Codex catalog entry's
