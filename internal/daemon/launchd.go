@@ -1,12 +1,14 @@
 package daemon
 
 import (
+	"fmt"
 	"html"
 	"log"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // launchd runs the service as a launch agent of the user's: started at
@@ -77,16 +79,19 @@ func (l launchd) install(exe string, args, env []string) error {
 		return err
 	}
 	// one loaded before runs the old plist until it is taken out
-	l.unload()
-	_, err := launchctl("bootstrap", domain(), l.file())
-	return err
+	if err := l.unload(); err != nil {
+		return err
+	}
+	return l.bootstrap()
 }
 
 func (l launchd) uninstall() error {
 	if _, err := os.Stat(l.file()); err != nil {
 		return nil
 	}
-	l.unload()
+	if err := l.unload(); err != nil {
+		return err
+	}
 	if err := os.Remove(l.file()); err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -94,47 +99,87 @@ func (l launchd) uninstall() error {
 }
 
 // loaded reports whether launchd has the agent, running or not.
-func (launchd) loaded() bool {
-	_, err := launchctl("print", service())
-	return err == nil
+func (launchd) loaded() (bool, error) {
+	out, err := launchctl("print", service())
+	if err != nil && strings.Contains(out, "Could not find service") {
+		return false, nil
+	}
+	return err == nil, err
 }
+
+var launchdUnloadWait = 30 * time.Second
+var launchdPoll = 100 * time.Millisecond
 
 // unload takes the agent out of launchd, stopping it; one not loaded is
 // no failure.
-func (l launchd) unload() {
-	if l.loaded() {
-		launchctl("bootout", service())
+func (l launchd) unload() error {
+	loaded, err := l.loaded()
+	if err != nil || !loaded {
+		return err
+	}
+	if _, err := launchctl("bootout", service()); err != nil {
+		if loaded, lookup := l.loaded(); !loaded && lookup == nil {
+			return nil
+		}
+		return err
+	}
+	deadline := time.Now().Add(launchdUnloadWait)
+	for {
+		loaded, err := l.loaded()
+		if err != nil || !loaded {
+			return err
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			return fmt.Errorf("launchctl bootout %s: service still loaded after %s", service(), launchdUnloadWait)
+		}
+		time.Sleep(min(left, launchdPoll))
+	}
+}
+
+func (l launchd) bootstrap() error {
+	for attempt := 0; ; attempt++ {
+		out, err := launchctl("bootstrap", domain(), l.file())
+		if err == nil || attempt == 3 || !strings.Contains(out, "Bootstrap failed: 5: Input/output error") {
+			return err
+		}
+		time.Sleep(time.Duration(attempt+1) * launchdPoll)
 	}
 }
 
 func (l launchd) start() error {
 	if l.mended() {
-		l.unload()
+		if err := l.unload(); err != nil {
+			return err
+		}
+		return l.bootstrap()
 	}
-	if !l.loaded() {
-		_, err := launchctl("bootstrap", domain(), l.file())
+	loaded, err := l.loaded()
+	if err != nil {
 		return err
 	}
-	_, err := launchctl("kickstart", service())
+	if !loaded {
+		return l.bootstrap()
+	}
+	_, err = launchctl("kickstart", service())
 	return err
 }
 
 // stop takes it out of launchd: stopped alone, KeepAlive would have it
 // back. The next login, or start, loads it again.
 func (l launchd) stop() error {
-	if !l.loaded() {
-		return nil
-	}
-	_, err := launchctl("bootout", service())
-	return err
+	return l.unload()
 }
 
 // restart takes the agent out and loads it again: launchd reads the file
 // when it loads it, not on a kickstart, so a file mended or changed since
 // (Mend, as the service started) is what runs.
 func (l launchd) restart() error {
-	l.unload()
-	return l.start()
+	if err := l.unload(); err != nil {
+		return err
+	}
+	l.mended()
+	return l.bootstrap()
 }
 
 // oldProcessType is what an agent written before #2961 runs the gateway
@@ -200,4 +245,4 @@ func mapped(xs []string, f func(string) string) []string {
 	return out
 }
 
-func launchctl(args ...string) (string, error) { return run("launchctl", args...) }
+var launchctl = func(args ...string) (string, error) { return run("launchctl", args...) }

@@ -44,6 +44,12 @@ func fakes(t *testing.T, os_ string) (log, dir string) {
 		testenv.Program(t, filepath.Join(bin, name), `#!/bin/sh
 d='`+dir+`'
 echo "`+name+` $*" >> "$d/calls"
+if [ '`+name+`' = launchctl ]; then
+	case "$1" in
+	bootout) printf 'Could not find service\n' > "$d/launchctl.print.fail"; exit 0 ;;
+	bootstrap) /bin/rm -f "$d/launchctl.print.fail"; exit 0 ;;
+	esac
+fi
 for f in "$d/`+name+`.$1" "$d/`+name+`.$2"; do
 	if [ -f "$f.fail" ]; then /bin/cat "$f.fail"; exit 1; fi
 	if [ -f "$f.out" ]; then /bin/cat "$f.out"; exit 0; fi
@@ -284,8 +290,7 @@ func TestLaunchdInstall(t *testing.T) {
 		t.Errorf("install ran\n%s\nwant\n%s", got, want)
 	}
 
-	// loaded: install again takes it out first; restart takes it out and
-	// loads it again (the fake still says loaded, so start kickstarts)
+	// Reinstall and restart each boot out the old job and bootstrap it again.
 	os.Remove(filepath.Join(dir, "launchctl.print.fail"))
 	write(t, filepath.Join(dir, "launchctl.print.out"), "gui/501/com.yetone.magpie.serve = {\n\tactive count = 1\n\tstate = running\n\tprogram = /opt/magpie\n\tpid = 777\n\tlast exit code = (never exited)\n\tendpoints = {\n\t\tstate = active\n\t}\n}\n")
 	os.Remove(log)
@@ -297,7 +302,8 @@ func TestLaunchdInstall(t *testing.T) {
 	}
 	got = strings.Join(calls(t, log), "\n")
 	svc := "gui/" + uid + "/com.yetone.magpie.serve"
-	want = "launchctl print " + svc + "\nlaunchctl bootout " + svc + "\nlaunchctl bootstrap gui/" + uid + " " + file + "\nlaunchctl print " + svc + "\nlaunchctl bootout " + svc + "\nlaunchctl print " + svc + "\nlaunchctl kickstart " + svc
+	reload := "launchctl print " + svc + "\nlaunchctl bootout " + svc + "\nlaunchctl print " + svc + "\nlaunchctl bootstrap gui/" + uid + " " + file
+	want = reload + "\n" + reload
 	if got != want {
 		t.Errorf("reinstall and restart ran\n%s\nwant\n%s", got, want)
 	}
@@ -316,7 +322,7 @@ func TestLaunchdInstall(t *testing.T) {
 	if _, err := os.Stat(file); !os.IsNotExist(err) {
 		t.Errorf("the plist is still there: %v", err)
 	}
-	if got := strings.Join(calls(t, log), "\n"); got != "launchctl print "+svc+"\nlaunchctl bootout "+svc {
+	if got := strings.Join(calls(t, log), "\n"); got != "launchctl print "+svc+"\nlaunchctl bootout "+svc+"\nlaunchctl print "+svc {
 		t.Errorf("uninstall ran\n%s", got)
 	}
 }
@@ -649,8 +655,6 @@ func TestLaunchdOldAgentMended(t *testing.T) {
 	mended("Restart")
 	uid := strconv.Itoa(os.Getuid())
 	svc := "gui/" + uid + "/com.yetone.magpie.serve"
-	// the fake still says loaded after the bootout, so start kickstarts
-	// what bootstrap would load: what matters is the bootout first
 	got := strings.Join(calls(t, log), "\n")
 	if !strings.HasPrefix(got, "launchctl print "+svc+"\nlaunchctl bootout "+svc+"\n") {
 		t.Errorf("restart of an old agent ran\n%s\nwant a bootout first", got)
