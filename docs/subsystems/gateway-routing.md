@@ -599,6 +599,12 @@ and response wrapping. Both the Responses API and Codex backend entrypoints
 use it. Usage and Routing retain the original purpose; unusable description
 answers are recorded as description failures. These helpers do not decrypt
 foreign sealed history or repair ChatGPT's response protection.
+When a translated Responses stream fails with a non-retryable client
+error and has no upstream error code, `response.failed` gives Codex
+`invalid_prompt` so it ends the turn (#9432). The same rule applies after
+the gateway has sent a keepalive. Input-size failures use the context
+limit code, and upstream error codes retain precedence.
+
 
 Codex's composer predictions (#1970), its guess at the user's next message,
 are another hidden turn on a fork of the thread, sent only through the

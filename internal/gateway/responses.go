@@ -2760,6 +2760,11 @@ func (e *responsesEncoder) event(ev Event) {
 		code := "server_error"
 		if ev.Code != "" {
 			code = ev.Code
+		} else if ev.Status >= 400 && ev.Status < 500 && !retryable(ev.Status, []byte(ev.Text)) {
+			code = "invalid_prompt"
+			if ev.Status == http.StatusRequestEntityTooLarge || tooLong(ev.Status, ev.Text) {
+				code = "context_length_exceeded"
+			}
 		}
 		failed := map[string]any{"code": code, "message": ev.Text}
 		saidError(failed, ev.Said)
