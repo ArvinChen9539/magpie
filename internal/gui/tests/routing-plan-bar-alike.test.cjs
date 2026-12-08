@@ -23,13 +23,13 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
-const now = Date.now();
+const now = Date.parse("2026-12-04T12:00:00Z");
 const iso = (ms) => new Date(ms).toISOString();
 const M = "minimax-m4";
 const OC = "opencode-go", CC = "commandcode-plan", WB = "workbuddy";
 const names = { [OC]: "Opencode", [CC]: "Command Code Plan", [WB]: "WorkBuddy" };
 // the 5 hours is back in 3 h 30 min, as chen's row said
-const five = iso(now + (3 * 60 + 30) * 60e3 + 15e3);
+const five = iso(now + (3 * 60 + 30) * 60e3);
 const days = (n) => iso(now + n * 864e5);
 // Opencode's one key (an OpenCode Go plan, PlanQuotas: no user with one
 // key): chen's groups page tooltip (5 hours 0%, 7 days 55%, month 64%
@@ -88,12 +88,9 @@ function serve(lang, quotaLeft, ocCard) {
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/gateway/trace") {
       if (url.searchParams.get("wait")) return new Promise(() => {}); // nothing more comes
-      return json({ mine: true, now: new Date().toISOString(), seq: 7, totals: { requests: 1, rerouted: 0, errors: 0 }, routes: [route] });
+      return json({ mine: true, now: iso(now), seq: 7, totals: { requests: 1, rerouted: 0, errors: 0 }, routes: [route] });
     }
-    // the 5 hours' reset made when it is read, 3 h 30 min and 20 s off,
-    // so the page says "3 h 30 min" for its first 50 s however late in a
-    // loaded run it opens (the trace's now is the real clock too)
-    if (url.pathname === "/api/usage/quotas") return json(JSON.parse(JSON.stringify(cards).replaceAll(five, iso(Date.now() + (3 * 60 + 30) * 60e3 + 20e3))));
+    if (url.pathname === "/api/usage/quotas") return json(cards);
     if (url.pathname === "/api/usage/quotas/history") return json([]);
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json({ models, pools: [], deciders: [], found: true, groups, templates: [] });
@@ -134,14 +131,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ocCard = variants[v], [h5, d7, mo] = ocCard.windows.map((w) => 100 - w.used);
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
         try {
-          const page = await ctx.newPage();
-          page.setDefaultTimeout(5000);
-          page.setDefaultNavigationTimeout(60000);
+          await ctx.clock.setFixedTime(now);
+          ctx.setDefaultTimeout(5000);
+          ctx.setDefaultNavigationTimeout(60000);
           const errors = [];
-          page.on("pageerror", (e) => errors.push(e.message));
-          await page.addInitScript(() => localStorage.setItem("magpie.routingDepth", "models"));
-          await page.route("**/*", serve(lang, quotaLeft, ocCard));
-          await page.goto("http://magpie.test/?view=routing");
+          await ctx.addInitScript(() => localStorage.setItem("magpie.routingDepth", "models"));
+          await ctx.route("**/*", serve(lang, quotaLeft, ocCard));
+          const open = async (view) => {
+            const tab = await ctx.newPage();
+            tab.on("pageerror", (e) => errors.push(e.message));
+            await tab.goto(`http://magpie.test/?view=${view}`);
+            return tab;
+          };
+          const page = await open("routing");
           const row = page.locator(".rt-accts > li", { has: page.locator(".who", { hasText: new RegExp(`^${names[OC]}$`) }) }).first();
           await row.waitFor({ timeout: boot });
           await page.waitForFunction("typeof quotas !== \"undefined\" && Array.isArray(quotas) && quotas.length > 0", null, { timeout: boot });
@@ -167,7 +169,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           }
           // Command Code's fold: its credits, 20.7%, and its other windows in a short run
           const fold = page.locator(".rt-accts > li.rt-fold", { has: page.locator(".who", { hasText: new RegExp(`^${names[CC]}$`) }) });
-          await fold.waitFor();
+          await fold.and(page.locator(".rt-fold:not(.nobar)")).locator(":scope > .wins:not(:empty)").waitFor({ timeout: boot });
           const [ftext, fwins] = await fold.evaluate((e) => [e.querySelector(":scope > em").textContent, e.querySelector(":scope > .wins").textContent]);
           const share = (100 * 6.2) / 30;
           assert.ok(Math.abs((await filled(fold)) - (quotaLeft ? share : 100 - share)) <= 1.5, `${lang}: Command Code's bar is its credits`);
@@ -182,9 +184,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           if (process.env.ARTIFACT_DIR) await page.locator("#view-routing").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `routing-${engine}-${lang}-${width}-${quotaLeft ? "left" : "used"}-${v}.png`) });
 
           // the groups page: the same bars, every window in its words
-          await page.goto("http://magpie.test/?view=groups");
-          await page.waitForFunction(() => document.querySelectorAll("#view-groups .rt-group .rt-gquota").length === 3, null, { timeout: boot });
-          const line = (p) => page.locator(`#view-groups .rt-gquota[data-provider="${p}"]`);
+          const groupsPage = await open("groups");
+          await groupsPage.waitForFunction(() => document.querySelectorAll("#view-groups .rt-group .rt-gquota").length === 3, null, { timeout: boot });
+          const line = (p) => groupsPage.locator(`#view-groups .rt-gquota[data-provider="${p}"]`);
           const fig = async (p) => (await line(p).locator(".fig").textContent()).trim();
           const ocWant = v === "usedUp"
             ? fillIn(w.leftOf, `${w.k7} ${d7}% · ${w.mo} ${mo}%`) + " · " + w.gone
@@ -195,9 +197,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.ok(Math.abs((await filled(line(CC))) - share) <= 1.5, `${lang}: Command Code's bar is its credits, 20.7%`);
           assert.equal(await fig(WB), fillIn(w.leftOf, w.wbCredits), `${lang}: WorkBuddy's line`);
           assert.ok(Math.abs((await filled(line(WB))) - 74.8) <= 1.5, `${lang}: WorkBuddy's bar is its total credits`);
-          const over2 = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+          const over2 = await groupsPage.evaluate(() => document.documentElement.scrollWidth - innerWidth);
           assert.ok(over2 <= 1, `${lang} at ${width}: the groups page is ${over2}px past`);
-          if (process.env.ARTIFACT_DIR) await page.locator("#view-groups").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `groups-${engine}-${lang}-${width}-${quotaLeft ? "left" : "used"}-${v}.png`) });
+          if (process.env.ARTIFACT_DIR) await groupsPage.locator("#view-groups").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `groups-${engine}-${lang}-${width}-${quotaLeft ? "left" : "used"}-${v}.png`) });
           assert.deepEqual(errors, []);
         } finally {
           await ctx.close();
