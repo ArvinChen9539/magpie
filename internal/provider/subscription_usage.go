@@ -101,7 +101,8 @@ type QuotaWindow struct {
 	// a weekly, which name no Model, and on each per-model window drawing
 	// on it, for the GUI to show the group's windows in place of its
 	// models'.
-	Pool string `json:"pool,omitempty"`
+	Pool         string  `json:"pool,omitempty"`
+	SharedBudget *string `json:"sharedBudget,omitempty"`
 
 	// For routing (see Allowances): how long the window runs, zero when
 	// not known; the only models it counts, by a word in their ids

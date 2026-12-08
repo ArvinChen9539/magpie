@@ -75,25 +75,35 @@ const (
 // doesn't change, so it is asked once.
 var mistralKeyKinds sync.Map
 
+type mistralKeyInfo struct {
+	kind   string
+	budget string
+}
+
 // mistralKeyKind is the key's plan_type, asked of whoami; a reply that
 // can't be read is an error, never a kind.
 func mistralKeyKind(ctx context.Context, key string) (string, error) {
 	h := sha256.Sum256([]byte(key))
 	if k, ok := mistralKeyKinds.Load(h); ok {
-		return k.(string), nil
+		return k.(mistralKeyInfo).kind, nil
 	}
 	b, err := planBody(ctx, planQuotaSource{url: mistralWhoamiURL, bearer: true}, key)
 	if err != nil {
 		return "", err
 	}
 	var r struct {
-		PlanType *string `json:"plan_type"`
+		PlanType   *string `json:"plan_type"`
+		CustomerID string  `json:"customer_id"`
 	}
 	if err := json.Unmarshal(b, &r); err != nil || r.PlanType == nil {
 		return "", fmt.Errorf("mistral whoami: no plan_type in its reply")
 	}
 	k := strings.ToLower(strings.TrimSpace(*r.PlanType))
-	mistralKeyKinds.Store(h, k)
+	var budget string
+	if customer := strings.TrimSpace(r.CustomerID); customer != "" {
+		budget = fmt.Sprintf("mistral:%x", sha256.Sum256([]byte(customer)))
+	}
+	mistralKeyKinds.Store(h, mistralKeyInfo{kind: k, budget: budget})
 	return k, nil
 }
 
@@ -200,6 +210,14 @@ func mistralKeyWindows(ctx context.Context, src planQuotaSource, key string) (st
 	var sub mistralSubscription
 	if sb, err := planBody(ctx, planQuotaSource{url: mistralSubscriptionURL, bearer: true}, key); err == nil && json.Unmarshal(sb, &sub) == nil {
 		ws, _ = readMistralBudget(b, kind, &sub)
+	}
+	if meta, ok := mistralKeyKinds.Load(sha256.Sum256([]byte(key))); ok {
+		budget := meta.(mistralKeyInfo).budget
+		for index := range ws {
+			if !ws[index].Text {
+				ws[index].SharedBudget = &budget
+			}
+		}
 	}
 	name := strings.ToUpper(strings.TrimSpace(sub.PlanName))
 	plan := mistralPlanTitles[name]

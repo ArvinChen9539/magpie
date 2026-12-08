@@ -37,7 +37,7 @@ func (p Provider) mistralResponsesHeld() bool {
 		return false
 	}
 	k, ok := mistralKeyKinds.Load(sha256.Sum256([]byte(p.Key)))
-	return !ok || k.(string) != mistralAPIKey
+	return !ok || k.(mistralKeyInfo).kind != mistralAPIKey
 }
 
 // MistralKindAsked has whoami asked the kind of a Mistral preset key not
@@ -70,7 +70,7 @@ func (p Provider) MistralResponsesRefused(ctx context.Context) error {
 	}
 	kind := ""
 	if k, ok := mistralKeyKinds.Load(sha256.Sum256([]byte(p.Key))); ok {
-		kind = k.(string)
+		kind = k.(mistralKeyInfo).kind
 	}
 	switch kind {
 	case mistralChatKey:

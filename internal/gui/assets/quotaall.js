@@ -45,6 +45,7 @@ function mergeQuotas(subs, now = Date.now()) {
   const unknown = subs.length - read.length;
   const plans = new Set(read.map((q) => q.plan || ""));
   const by = new Map();
+  const shared = new Map();
   const entry = (q, w) => {
     if (w.text) return null;
     const kind = w.unlimited ? "u" : w.limit > 0 ? "c" : w.balance != null ? "b" : w.used != null ? "p:" + (q.plan || "") : "";
@@ -54,6 +55,17 @@ function mergeQuotas(subs, now = Date.now()) {
     if (!m) by.set(k, (m = { w, kind, plan: q.plan || "", n: 0, off: 0, stale: 0, held: 0, amount: 0, limit: 0, balance: 0, used: 0, soon: null, out: 0, outAt: null }));
     return m;
   };
+  for (const q of read) {
+    for (const w of q.windows || []) {
+      if (!w.sharedBudget || w.notReadSince || q.asOf && w.resetsAt && Date.parse(w.resetsAt) <= now) continue;
+      const m = entry(q, w);
+      if (!m) continue;
+      if (!shared.has(m)) shared.set(m, new Map());
+      const budgets = shared.get(m), previous = budgets.get(w.sharedBudget);
+      const asOf = Date.parse(q.asOf) || 0;
+      if (!previous || asOf > previous.asOf) budgets.set(w.sharedBudget, { q, w, asOf });
+    }
+  }
   for (const q of read) {
     for (const w of q.modelsOffWindows || []) {
       const m = entry(q, w);
@@ -66,7 +78,13 @@ function mergeQuotas(subs, now = Date.now()) {
       // a kept window that has reset since it was read (notReadSince) is
       // not known to be full: counted out, as stale (plugins#1923)
       if (w.notReadSince || q.asOf && w.resetsAt && Date.parse(w.resetsAt) <= now) { m.stale++; continue; }
+      if (w.sharedBudget === "") { m.incomplete = true; continue; }
       m.n++;
+      if (w.sharedBudget) {
+        const selected = shared.get(m)?.get(w.sharedBudget);
+        if (selected?.q !== q || selected?.w !== w) continue;
+        m.shared = true;
+      }
       const held = w.heldBy && kind !== "u" && kind !== "b";
       if (held) m.held++;
       if (kind === "c") { m.amount += held ? w.limit : Math.max(0, w.amount || 0); m.limit += w.limit; }
@@ -105,7 +123,7 @@ function mergeQuotas(subs, now = Date.now()) {
   for (const m of by.values()) {
     // one account's is already below, unless others have it and serve
     // none of its models
-    if (m.n < 1 || m.n + m.off < 2) continue;
+    if (m.incomplete || m.n < 1 || !m.shared && m.n + m.off < 2) continue;
     if (m.kind === "u" && m.n + m.off < read.length) continue;
     const { w } = m;
     const out = { name: w.name, family: w.family, pool: w.pool, unit: w.unit, accounts: m.n, unknown: m.stale, held: m.held, how: m.kind[0] };

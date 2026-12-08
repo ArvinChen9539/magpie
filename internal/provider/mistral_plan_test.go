@@ -144,8 +144,8 @@ func TestMistralStudioBudget(t *testing.T) {
 	// one organization's budget, as dhanyqaz's two keys are told it
 	const budget = `{"vibe_budget":{"usage_percentage":0.43,"initial_budget":150.0,"currency":"USD","reset_at":"2026-12-01T00:00:00Z","payg_enabled":false},"api_budget":{"usage_percentage":20.0,"initial_budget":15.0,"currency":"USD","reset_at":"2026-12-01T00:00:00Z"}}`
 	whos := map[string]reply{
-		"Bearer vibe-key":   {200, `{"plan_type":"CHAT","plan_name":"EDU"}`},
-		"Bearer studio-key": {200, `{"plan_type":"API","plan_name":"FREE","primitive_access_scope":"personal_and_shared"}`},
+		"Bearer vibe-key":   {200, `{"plan_type":"CHAT","plan_name":"EDU","customer_id":"test-org"}`},
+		"Bearer studio-key": {200, `{"plan_type":"API","plan_name":"FREE","primitive_access_scope":"personal_and_shared","customer_id":"test-org"}`},
 		"Bearer code-key":   {200, `{"plan_type":"MISTRAL_CODE","plan_name":"E"}`},
 		"Bearer odd-key":    {200, `{"plan_name":"EDU"}`},
 		"Bearer down-key":   {502, `{"message":"Bad Gateway"}`},
@@ -204,6 +204,9 @@ func TestMistralStudioBudget(t *testing.T) {
 		t.Fatalf("studio key: %q %+v %v", plan, studio, err)
 	}
 	w := studio[0]
+	if w.SharedBudget == nil || vibe[1].SharedBudget == nil || *w.SharedBudget != *vibe[1].SharedBudget || *w.SharedBudget == "" || *w.SharedBudget == "test-org" {
+		t.Fatal("the shared API budget should carry one opaque identifier on both keys")
+	}
 	if w.Name != "API · Month" || w.Limit != 15 || w.Used != 20 || w.Amount != 3 || w.Unit != "USD" || w.Count(false) != "3 / 15 USD" {
 		t.Errorf("studio key's window: %+v (%s), want the api_budget, 3 / 15 USD", w, w.Count(false))
 	}

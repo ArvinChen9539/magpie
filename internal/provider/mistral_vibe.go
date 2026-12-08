@@ -78,7 +78,7 @@ func mistralKindOf(ctx context.Context, key string, ask bool) string {
 	h := sha256.Sum256([]byte(key))
 	known := func() string {
 		if k, ok := mistralKeyKinds.Load(h); ok {
-			return k.(string)
+			return k.(mistralKeyInfo).kind
 		}
 		return ""
 	}
@@ -178,6 +178,6 @@ func insertAfter(body []byte, i int, member string) []byte {
 // "api"), and forgets it when restore is called.
 func MistralKeyKindForTest(key, kind string) (restore func()) {
 	h := sha256.Sum256([]byte(key))
-	mistralKeyKinds.Store(h, kind)
+	mistralKeyKinds.Store(h, mistralKeyInfo{kind: kind})
 	return func() { mistralKeyKinds.Delete(h) }
 }

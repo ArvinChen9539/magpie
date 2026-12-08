@@ -202,6 +202,8 @@ The provider editor's Test models, a model's right-click Test and `magpie provid
 
 For a key provider, Test, Test models and Detect ask Chat, Responses and Messages streamed by default, as the gateway's real requests are. A provider set to Advanced › Routing › Streaming off has those probe bodies kept whole, and a stream-required refusal does not override that setting. Signed-in accounts keep their own clients' streaming choice, while Gemini's probe keeps its `generateContent` endpoint. `TestProviderTestFollowsStreamOff`, `TestProviderTestAsClientFollowsStreamOff` and `TestProbeStreamsUnlessHeldWhole` cover this (#8324).
 
+Mistral's account cards show the budget each key reports. The all-accounts summary counts a shared budget once per customer and budget type when `/api/vibe/whoami` supplies a customer ID. A shared budget with an unknown customer stays on the individual cards without a combined total.
+
 ## Remote magpie
 
 The `remote-magpie` preset is of its own kind, `KindRemote` (`remote`), not
