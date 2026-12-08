@@ -498,6 +498,17 @@ remembering its layer (`Source`):
 
 ## Failure and compatibility
 
+- Community plugin add, update and enable check the package's `os` and `cpu`
+  declarations in [`platform.go`](../../internal/plugin/platform.go). They
+  use npm's platform names and allow and deny lists, such as `win32`, `x64`
+  and `!linux`. Missing declarations allow any platform. Local directories
+  are checked before they are listed. For registry and Git packages Bun
+  installs with scripts disabled, then magpie checks the resolved package
+  before accepting it. An incompatible package reports the current platform
+  and the declared requirements. Magpie rolls back the dependency and lock
+  changes and attempts to reinstall the previous package when a replacement
+  is refused, reporting any restoration error. Turning a plugin off remains
+  available.
 - A plugins.yml that can't be read or doesn't parse, or names another
   preset, is an error, never an empty file. `Refresh` returns it and leaves
   the runtime as it was; before the first good read every plugin is on, as

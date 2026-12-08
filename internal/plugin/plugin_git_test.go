@@ -585,6 +585,8 @@ func gitPluginRest(t *testing.T, ctx context.Context, repo gitRepo, spec string,
 		t.Fatalf("plugins = %+v", l)
 	}
 	if realBun != "" {
+		fake := os.Getenv("MAGPIE_BUN")
+		t.Setenv("MAGPIE_BUN", realBun)
 		loaded, err := Plugins(ctx)
 		if err != nil || len(loaded) != 1 || loaded[0].Error != "" {
 			t.Fatalf("Plugins = %+v, %v", loaded, err)
@@ -593,6 +595,7 @@ func gitPluginRest(t *testing.T, ctx context.Context, repo gitRepo, spec string,
 		if err != nil || len(ps) != 1 || ps[0].ID != "fakeco" || ps[0].Spec != spec {
 			t.Fatalf("Providers = %+v, %v", ps, err)
 		}
+		t.Setenv("MAGPIE_BUN", fake)
 	}
 	if p, err := Readme(ctx, spec); err != nil || !strings.Contains(p.Readme, "From git.") {
 		t.Fatalf("Readme = %+v, %v", p, err)

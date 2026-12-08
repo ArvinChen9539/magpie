@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -334,7 +335,7 @@ type depsState struct {
 	ok   bool
 	lock []byte
 	// hadLock is whether bun.lock was there
-	hadLock bool
+	hadLock, lockMissing bool
 }
 
 func depsNow() depsState {
@@ -344,6 +345,8 @@ func depsNow() depsState {
 	s.ok = err == nil
 	if b, err := os.ReadFile(filepath.Join(Dir(), "bun.lock")); err == nil {
 		s.lock, s.hadLock = b, true
+	} else {
+		s.lockMissing = errors.Is(err, fs.ErrNotExist)
 	}
 	return s
 }
@@ -353,13 +356,13 @@ func depsNow() depsState {
 // and bun.lock to what it was. One taken out since (a leftover Bun
 // couldn't install) isn't in package.json now, and stays out. installMu
 // held.
-func (s depsState) undo() {
+func (s depsState) undo() error {
 	if !s.ok {
-		return
+		return errors.New("the previous plugin dependencies could not be read")
 	}
 	now, err := pkgDeps()
 	if err != nil {
-		return
+		return err
 	}
 	var added []string
 	back := map[string]string{}
@@ -374,14 +377,25 @@ func (s depsState) undo() {
 	}
 	if len(added) > 0 {
 		log.Printf("plugins: a failed install left %s in package.json; taken out", strings.Join(added, ", "))
-		_ = dropDeps(added...)
+		if err := dropDeps(added...); err != nil {
+			return err
+		}
 	}
 	if len(back) > 0 {
-		_ = setDeps(back)
+		if err := setDeps(back); err != nil {
+			return err
+		}
 	}
+	lock := filepath.Join(Dir(), "bun.lock")
 	if s.hadLock {
-		_ = edit.WriteAtomic(filepath.Join(Dir(), "bun.lock"), s.lock)
+		return edit.WriteAtomic(lock, s.lock)
 	}
+	if s.lockMissing {
+		if err := os.Remove(lock); !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // setDeps sets dependencies of plugins/package.json to the specs given.

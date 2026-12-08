@@ -104,13 +104,23 @@ func runBun(ctx context.Context, bun string, args ...string) ([]byte, error) {
 	installMu.Lock()
 	defer installMu.Unlock()
 	mendPackageJSON()
-	defer mendPackageJSON()
 	mendDist(ctx, bun)
+	var before depsState
+	updating := len(args) == 3 && args[0] == "update"
+	if updating {
+		before = depsNow()
+	}
 	out, err := bunCommand(ctx, bun, Dir(), args...).CombinedOutput()
 	// a dependency no plugin is installed as that Bun couldn't install
 	// fails every command: taken out, and the command run again
 	if err != nil && len(dropBroken(&bunRunError{err, string(out)})) > 0 {
 		out, err = bunCommand(ctx, bun, Dir(), args...).CombinedOutput()
+	}
+	mendPackageJSON()
+	if err == nil && updating {
+		if err := checkInstalledPlatform(ctx, bun, args[2], before); err != nil {
+			return nil, err
+		}
 	}
 	return out, err
 }
@@ -639,6 +649,9 @@ func add(ctx context.Context, spec, version string) (Entry, error) {
 			return Entry{}, err
 		}
 		spec = t
+		if err := checkPluginPlatform(spec); err != nil {
+			return Entry{}, err
+		}
 	} else if IsGit(spec) {
 		if err := install(ctx, spec); err != nil {
 			return Entry{}, err
@@ -923,6 +936,11 @@ func SetOff(name string, off bool) error {
 	if i < 0 {
 		return fmt.Errorf("no plugin %q", name)
 	}
+	if !off {
+		if err := checkPluginPlatform(l.Plugins[i].Spec); err != nil {
+			return err
+		}
+	}
 	l.Plugins[i].Off = off
 	if err := save(l); err != nil {
 		return err
@@ -1075,7 +1093,6 @@ func install(ctx context.Context, spec string) error {
 	}
 	defer installMu.Unlock()
 	mendPackageJSON()
-	defer mendPackageJSON()
 	// the clone bun resolves a git spec through may be stale, its refs
 	// still at the first install's: fetched here so a fresh resolve (an
 	// add after a remove, a plugin installed again for being missing)
@@ -1125,10 +1142,14 @@ func install(ctx context.Context, spec string) error {
 		log.Printf("plugins: %s installed; Bun couldn't install %s: %v", spec, strings.Join(failedOf(err), ", "), err)
 		err = nil
 	}
+	mendPackageJSON()
 	if err != nil {
 		// nothing of a failed add stays: a dependency left in package.json
 		// is installed again at every bun command, and no plugin lists it
 		before.undo()
+		return err
+	}
+	if err := checkInstalledPlatform(ctx, bun, Name(spec), before); err != nil {
 		return err
 	}
 	pruneDist()
