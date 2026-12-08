@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -198,6 +199,41 @@ func TestMaxImagesFitsBeforeSending(t *testing.T) {
 	}
 	if n := strings.Count((*sent)[1], `"type":"image_url"`); n != 8 {
 		t.Errorf("the next turn sent %d images, not 8", n)
+	}
+}
+
+func TestHTTPSImageCapLearnsWithoutCountingInlineImages(t *testing.T) {
+	fresh(t)
+	const phrase = "This request names 3 https image URLs; at most 2 are fetched per request."
+	const firstURL = "https://example.test/oldest.png"
+	const nextURL = "https://example.test/history.png"
+	const lastURL = "https://example.test/current.png"
+	var attempts atomic.Int32
+	up := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
+		attempts.Add(1)
+		body, _ := io.ReadAll(req.Body)
+		if strings.Contains(string(body), firstURL) {
+			http.Error(writer, `{"error":{"message":`+strconv.Quote(phrase)+`}}`, http.StatusBadRequest)
+			return
+		}
+		if !strings.Contains(string(body), nextURL) || !strings.Contains(string(body), lastURL) || !strings.Contains(string(body), capShot(1)) {
+			t.Errorf("fitted request lost a retained image")
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		io.WriteString(writer, `{"id":"reply","choices":[{"index":0,"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}`)
+	}))
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "url-cap", Name: "URL cap", Key: "k", Chat: up.URL + "/v1", Models: []string{"m1"}}); err != nil {
+		t.Fatal(err)
+	}
+	turn := imageChat("url-cap/m1", 3, 1)
+	turn = strings.NewReplacer(capShot(0), firstURL, capShot(2), nextURL, capShot(90), lastURL).Replace(turn)
+	server := New()
+	for index, wanted := range []int32{2, 3} {
+		result := postCapChat(t, server, turn)
+		if result.Code != 200 || attempts.Load() != wanted {
+			t.Fatalf("turn %d: status %d, attempts %d, body %s", index, result.Code, attempts.Load(), result.Body)
+		}
 	}
 }
 

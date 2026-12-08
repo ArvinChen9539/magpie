@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -59,6 +60,17 @@ var imageCapWords = []imageCapRefusal{
 	{lazyre.New(`(?i)too many images: maximum allowed for model \S+ is (\d+)`), true},
 	{lazyre.New(`100milionseek: At most (\d+) images per request \(MAX_IMAGES\)`), false},
 	{lazyre.New(`Coarena: A request may carry at most (\d+) images\.`), false},
+}
+
+var httpsImageCapWords = lazyre.New(`(?i)\bnames \d+ https image URLs; at most (\d+) are fetched per request\b`)
+
+func learnedHTTPSImageCap(body []byte) int {
+	match := httpsImageCapWords.FindStringSubmatch(string(wordsOf(body)))
+	if len(match) == 0 {
+		return 0
+	}
+	limit, _ := strconv.Atoi(match[1])
+	return limit
 }
 
 // imageOverCap stands where an image over the cap was left out. It goes
@@ -148,13 +160,19 @@ func (s *Server) withinImageCap(p provider.Provider, to provider.Protocol, path 
 		return body
 	}
 	n := s.imageCap(p, body)
-	if n <= 0 {
-		return body
+	if n > 0 {
+		out, left, ok := withoutImagesOver(to, body, n)
+		if ok && left > 0 {
+			log.Printf("%s: the request has more images than the %d %s takes; %d earlier ones left out", p.Name, n, modelOf(body), left)
+			body = out
+		}
 	}
-	out, left, ok := withoutImagesOver(to, body, n)
-	if ok && left > 0 {
-		log.Printf("%s: the request has more images than the %d %s takes; %d earlier ones left out", p.Name, n, modelOf(body), left)
-		return out
+	if s.imageCaps.under(p.ID + "\x00") {
+		if limit := s.imageCaps.of(imageCapKey(p, body) + "\x00https"); limit > 0 {
+			if out, _, ok := withoutImagesMatching(to, body, limit, isHTTPSImage); ok {
+				body = out
+			}
+		}
 	}
 	return body
 }
@@ -173,16 +191,42 @@ const imageShownLater = "[This image is omitted here; the same image appears aga
 // ok is false, and body as it came, when leaving every earlier one out
 // doesn't bring it there.
 func withoutImagesOver(to provider.Protocol, body []byte, most int) (out []byte, left int, ok bool) {
-	all := bodyImages(to, body, 0, true, imageOverCap)
+	return withoutImagesMatching(to, body, most, nil)
+}
+
+func isHTTPSImage(raw []byte) bool {
+	for _, url := range gjson.GetManyBytes(raw, "source.url", "image_url.url", "image_url", "fileData.fileUri", "file_data.file_uri") {
+		if url.Type == gjson.String && strings.HasPrefix(strings.ToLower(url.String()), "https://") {
+			return true
+		}
+	}
+	return false
+}
+
+func withoutImagesMatching(to provider.Protocol, body []byte, most int, match func([]byte) bool) (out []byte, left int, ok bool) {
+	images := func(all bool, replacement string) []capImage {
+		found := bodyImages(to, body, 0, all, replacement)
+		if match == nil {
+			return found
+		}
+		filtered := found[:0]
+		for _, image := range found {
+			if match(body[image.at:image.end]) {
+				filtered = append(filtered, image)
+			}
+		}
+		return filtered
+	}
+	all := images(true, imageOverCap)
 	if len(all) <= most {
 		return body, 0, true
 	}
 	history, gone := map[int]bool{}, map[int]string{}
-	for _, im := range bodyImages(to, body, 0, false, imageOverCap) {
+	for _, im := range images(false, imageOverCap) {
 		history[im.at], gone[im.at] = true, im.with
 	}
 	later := map[int]string{}
-	for _, im := range bodyImages(to, body, 0, true, imageShownLater) {
+	for _, im := range images(true, imageShownLater) {
 		later[im.at] = im.with
 	}
 	// each image once, by its bytes, at the last place it is shown: an
@@ -257,7 +301,21 @@ func (s *Server) refitImageCap(ctx context.Context, p provider.Provider, to prov
 	b := peekError(res)
 	n := learnedImageCap(p, b)
 	if n <= 0 {
-		return res, nil
+		limit := learnedHTTPSImageCap(b)
+		if limit <= 0 {
+			return res, nil
+		}
+		key := imageCapKey(p, body) + "\x00https"
+		was := s.imageCaps.of(key)
+		limit = s.imageCaps.learn(key, limit)
+		if limit == was {
+			return res, nil
+		}
+		if _, left, ok := withoutImagesMatching(to, body, limit, isHTTPSImage); !ok || left == 0 {
+			return res, nil
+		}
+		res.Body.Close()
+		return s.forwardOnce(ctx, p, to, path, body, in)
 	}
 	was := s.imageCap(p, body)
 	s.imageCaps.learn(imageCapKey(p, body), n)
