@@ -13,12 +13,11 @@
 // rate from the relay and counts its calls at the two multiplied
 // (provider/key_rate_read.go).
 window.topUpRateField = function (p) {
-  const box = input(draft.topUpRate ?? (p?.topUpRate ? String(p.topUpRate) : ""), "0.07");
+  const box = input(draft.topUpRate ?? topUpShown(p), "0.07 CNY");
   box.classList.add("top-up-rate");
-  box.inputMode = "decimal";
   box.oninput = () => { draft.topUpRate = box.value; };
   const rates = Object.entries(p?.keyGroupRates || {});
-  let hint = t("What one dollar of the relay cost you, like 0.07 for ¥7 per $100. Each key's group rate is read from the relay, and its calls cost the two multiplied");
+  let hint = t("Enter the USD paid per relay dollar, or add CNY for yuan, as in 0.07 CNY for ¥7 per $100");
   if (rates.length) {
     const name = (id) => shownText(p, "", id);
     const read = rates.length === 1 ? "×" + rates[0][1] : rates.map(([id, r]) => name(id) + " ×" + r).join(", ");
@@ -34,6 +33,9 @@ window.topUpRateField = function (p) {
   showFactors(null, box.value, fx);
   return [...out, ...fx];
 };
+const topUpShown = (p) => p?.topUpRate ? String(p.topUpRate) + (p.topUpCnyPerUsd > 0 ? " CNY" : "") : "";
+const topUpUsesYuan = (value) => /\s+CNY\s*$/i.test(String(value ?? ""));
+const topUpAmount = (value) => decimalOf(String(value ?? "").replace(/\s+CNY\s*$/i, "").trim());
 // How often the keys' group rates are read, in hours (@YIXIE233 on X
 // asked for 3): empty is magpie's six. Shown, as the factors are, while a
 // top-up rate is typed.
@@ -44,7 +46,7 @@ function rateEveryField(p) {
   box.oninput = () => { draft.rateReadHours = box.value; };
   const out = field(t("Read rates every (hours)"), box);
   for (const n of out) n.classList.add("rate-every");
-  showFactors(null, draft.topUpRate ?? (p?.topUpRate ? String(p.topUpRate) : ""), out);
+  showFactors(null, draft.topUpRate ?? topUpShown(p), out);
   return out;
 }
 // rateReadHoursOf is the hours typed in box as saved, null for the
@@ -84,7 +86,7 @@ const factorOf = (v) => { const n = decimalOf(String(v ?? "").trim()); return n 
 // showFactors shows the factors when the top-up rate typed is one: the
 // per-key column in ed (or the nodes given), else hides them
 function showFactors(ed, top, nodes) {
-  const on = decimalOf(String(top ?? "").trim()) > 0;
+  const on = topUpAmount(top) > 0;
   for (const n of nodes || ed?.querySelectorAll(".solo-factor, .rate-every") || []) n.hidden = !on;
   ed?.querySelector(".key-rates-all")?.classList.toggle("fx", on);
 }
@@ -93,7 +95,7 @@ function showFactors(ed, top, nodes) {
 function topUpRateOf(box) {
   const v = box.value.trim();
   if (!v) return null;
-  const n = decimalOf(v);
+  const n = topUpAmount(v);
   if (n > 0 && n <= 1000 && Math.abs(n * 10000 - Math.round(n * 10000)) <= 1e-6) return n;
   shown(box).focus(NO_SCROLL);
   editorError(t("Top-up rate: a number above 0 up to 1000, at most four decimals"), "warn");
@@ -102,18 +104,22 @@ function topUpRateOf(box) {
 // keyRateHint is what a key left empty bills at: its group's rate g read
 // from the relay times the top-up rate top and its factor f, else the
 // provider's Price rate
-const keyRateHint = (ed, g, top, f) => {
-  top = decimalOf(String(top ?? "").trim());
-  return g != null && top > 0 ? String(+(g * top * factorOf(f)).toFixed(6)) : (ed?.querySelector("input.price-rate")?.value ?? String(draft.priceRate ?? "")).trim() || "1";
+const keyRateHint = (ed, g, top, f, savedRate = 0) => {
+  const rate = topUpUsesYuan(top) ? (savedRate || fx.rate) : 1;
+  const amount = topUpAmount(top);
+  return g != null && amount > 0 && rate > 0 ? String(+(g * amount * factorOf(f) / rate).toFixed(6)) : (ed?.querySelector("input.price-rate")?.value ?? String(draft.priceRate ?? "")).trim() || "1";
 };
 function keyPriceRateLine(it) {
   const line = el("div", "key-rate");
   line.dataset.key = it.key;
   if (it.g != null) line.dataset.g = it.g;
+  line.dataset.top = it.top;
+  if (it.p.topUpCnyPerUsd > 0) line.dataset.topUpCnyPerUsd = it.p.topUpCnyPerUsd;
   const who = el("span", "who", it.name);
   who.title = it.name;
   const factor = keyRateFactorBox(it.p, it.k, it.name);
-  const box = input(draft.keyPriceRates[it.k] ?? "", keyRateHint(null, it.g, draft.topUpRate ?? it.top, factor.value));
+  const top = draft.topUpRate ?? it.top;
+  const box = input(draft.keyPriceRates[it.k] ?? "", keyRateHint(null, it.g, top, factor.value, top === it.top ? it.p.topUpCnyPerUsd : 0));
   box.classList.add("key-price-rate");
   box.inputMode = "decimal";
   box.setAttribute("aria-label", t("Price rate of {user}", { user: it.name }));
@@ -124,7 +130,7 @@ function keyPriceRateLine(it) {
 window.keyPriceRateField = function (p) {
   draft.keyPriceRates = draft.keyPriceRates || {};
   factorsDraft(p);
-  const items = (p?.keyList || []).map((k) => ({ k: k.id, name: keyShown(k), key: k.id, info: k, g: p?.keyGroupRates?.[k.id], top: p?.topUpRate, p }));
+  const items = (p?.keyList || []).map((k) => ({ k: k.id, name: keyShown(k), key: k.id, info: k, g: p?.keyGroupRates?.[k.id], top: topUpShown(p), p }));
   const lines = proxyLines(items, "A key left empty bills at the provider's price rate", true,
     { lineOf: keyPriceRateLine, own: (it) => !!String(draft.keyPriceRates[it.k] ?? "").trim() || !!String(factorTyped(it.k)).trim(), cls: "key-rates" });
   if (!lines) return field(t("Price rate per key"), lines);
@@ -133,7 +139,7 @@ window.keyPriceRateField = function (p) {
   const head = el("div", "key-rate-head");
   head.append(el("span"), el("span"), el("span", "", t("Cost factor")));
   all.append(head, lines);
-  all.classList.toggle("fx", decimalOf(String(draft.topUpRate ?? p?.topUpRate ?? "").trim()) > 0);
+  all.classList.toggle("fx", topUpAmount(draft.topUpRate ?? topUpShown(p)) > 0);
   return field(t("Price rate per key"), all);
 };
 // a key left empty bills at the provider's Price rate, or its read group
@@ -150,7 +156,8 @@ document.addEventListener("input", (e) => {
   for (const k of ed?.querySelectorAll("input.key-price-rate") || []) {
     const line = k.closest(".key-rate");
     const g = line?.dataset.g;
-    k.placeholder = keyRateHint(ed, g == null ? null : +g, top, line?.querySelector("input.key-rate-factor")?.value);
+    const savedRate = top === line?.dataset.top ? +line.dataset.topUpCnyPerUsd : 0;
+    k.placeholder = keyRateHint(ed, g == null ? null : +g, top, line?.querySelector("input.key-rate-factor")?.value, savedRate);
   }
 });
 // An API's own price rate (@iXerol on X): a router that serves OpenAI's
@@ -206,6 +213,7 @@ function endpointPriceRatesOf(ed) {
 window.keyPriceRates = function (ed, body) {
   const top = ed.querySelector("input.top-up-rate");
   if (top && (body.topUpRate = topUpRateOf(top)) === undefined) return null;
+  if (top && body.topUpRate != null) body.topUpCny = topUpUsesYuan(top.value);
   const every = ed.querySelector("input.rate-read-hours");
   if (every && body.topUpRate != null && (body.rateReadHours = rateReadHoursOf(every)) === undefined) return null;
   if (ed.querySelector("input.key-rate-factor") && (body.keyRateFactors = keyRateFactorsOf(ed)) === null) return null;

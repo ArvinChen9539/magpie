@@ -160,6 +160,21 @@ func TestKeyGroupRateTimesTopUpRate(t *testing.T) {
 	}
 }
 
+func TestKeyGroupRateWithYuanTopUp(t *testing.T) {
+	keyRateHome(t)
+	relay := &relayKeys{reply: map[string]func(w http.ResponseWriter){"sk-yuan": billing("0.5")}}
+	server := relay.serve(t)
+	if err := Save(Provider{ID: "openai", Name: "Relay", Chat: server.URL + "/v1", Key: "sk-yuan",
+		Models: []string{"sol"}, TopUpRate: 0.07, TopUpCNYPerUSD: 7}); err != nil {
+		t.Fatal(err)
+	}
+	readKeyRatesDue(t.Context())
+	price, ok, _ := BaseKeyPriceIn(settings.Load(), "openai", keyID("sk-yuan"), "sol")
+	if !ok || !near(price.Input, 0.01) {
+		t.Fatalf("input price: $%v, want $0.01 (listed: %v)", price.Input, ok)
+	}
+}
+
 func near(a, b float64) bool { return a-b < 1e-9 && b-a < 1e-9 }
 
 // A read that fails is unknown, never 1×: a key never read bills at the

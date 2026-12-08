@@ -69,6 +69,27 @@ func TestProviderSaveTopUpRate(t *testing.T) {
 	if got := listed(); got != 0.07 {
 		t.Fatalf("a refused save changed it: %v", got)
 	}
+	if code := post(`,"topUpRate":0.07,"topUpCny":true`); code != 200 {
+		t.Fatalf("yuan save: %d", code)
+	}
+	yuan, _ := provider.Find("relay")
+	if yuan == nil || yuan.TopUpCNYPerUSD <= 0 || yuan.TopUpRateUSD() != 0.07/yuan.TopUpCNYPerUSD {
+		t.Fatalf("saved yuan relay rate: %+v", yuan)
+	}
+	if code := post(""); code != 200 {
+		t.Fatalf("unrelated save: %d", code)
+	}
+	kept, _ := provider.Find("relay")
+	if kept.TopUpCNYPerUSD != yuan.TopUpCNYPerUSD {
+		t.Fatal("unrelated save lost the recorded exchange rate")
+	}
+	if code := post(`,"topUpRate":0.07,"topUpCny":false`); code != 200 {
+		t.Fatalf("USD save: %d", code)
+	}
+	usd, _ := provider.Find("relay")
+	if usd.TopUpCNYPerUSD != 0 || usd.TopUpRateUSD() != 0.07 {
+		t.Fatal("explicit USD rate retained the yuan conversion")
+	}
 	if c := post(`,"topUpRate":null`); c != 200 || listed() != 0 {
 		t.Fatalf("null didn't take it off: %d %v", c, listed())
 	}

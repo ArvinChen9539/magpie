@@ -34,7 +34,7 @@ const sub = { ...base, id: "codex", name: "Codex Sub", icon: "openai", account: 
 
 function serve(lang, posts) {
   const providers = { providers: [relay, plain, sub], presets: [], excluded: [], gateway: { running: true, window: true } };
-  const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
+  const state = { agents: [], profiles: [], settings: { lang, theme: "light" }, fx: { rate: 7 } };
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
@@ -54,7 +54,7 @@ function serve(lang, posts) {
   };
 }
 
-const strings = ["Save", "Top-up rate", "What one dollar of the relay cost you, like 0.07 for ¥7 per $100. Each key's group rate is read from the relay, and its calls cost the two multiplied",
+const strings = ["Save", "Top-up rate", "Enter the USD paid per relay dollar, or add CNY for yuan, as in 0.07 CNY for ¥7 per $100",
   "Read from the relay: {rates}", "Top-up rate: a number above 0 up to 1000, at most four decimals",
   "Read rates every (hours)", "Read rates every: a whole number of hours from 1 to 168"];
 
@@ -116,6 +116,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(saved.action, "save");
       assert.equal(saved.body.topUpRate, 0.0714);
       assert.deepEqual(saved.body.keyPriceRates, { cccccccccc: 0.3 });
+
+      await page.locator(".row.provider", { hasText: "Relay" }).click();
+      await box(page).fill("0.07 CNY");
+      assert.equal(await rate(page, "bbbbbbbbbb").getAttribute("placeholder"), "0.025");
+      saved = await save(page, posts);
+      assert.equal(saved.body.topUpRate, 0.07);
+      assert.equal(saved.body.topUpCny, true);
 
       await page.locator(".row.provider", { hasText: "Relay" }).click();
       await box(page).waitFor();

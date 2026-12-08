@@ -202,6 +202,8 @@ The provider editor's Test models, a model's right-click Test and `magpie provid
 
 For a key provider, Test, Test models and Detect ask Chat, Responses and Messages streamed by default, as the gateway's real requests are. A provider set to Advanced › Routing › Streaming off has those probe bodies kept whole, and a stream-required refusal does not override that setting. Signed-in accounts keep their own clients' streaming choice, while Gemini's probe keeps its `generateContent` endpoint. `TestProviderTestFollowsStreamOff`, `TestProviderTestAsClientFollowsStreamOff` and `TestProbeStreamsUnlessHeldWhole` cover this (#8324).
 
+A Sub2API top-up rate without a currency suffix is a USD amount per relay dollar. The provider editor accepts `0.07 CNY` for a payment of ¥7 per $100 of relay credit. Saving a yuan amount records the current exchange rate with that amount. Pricing converts it to USD before multiplying by the key's group rate and cost factor. Existing numeric rates retain their interpretation until edited with an explicit currency.
+
 ## Remote magpie
 
 The `remote-magpie` preset is of its own kind, `KindRemote` (`remote`), not

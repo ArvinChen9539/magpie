@@ -589,9 +589,10 @@ type providerJSON struct {
 	KeyPriceRates map[string]float64 `json:"keyPriceRates,omitempty"`
 	// what one of a sub2api relay's dollars cost the user, and each key's
 	// group rate read from the relay, by its id (@YIXIE233 on X)
-	TopUpRate     float64            `json:"topUpRate,omitempty"`
-	RateReadHours int                `json:"rateReadHours,omitempty"`
-	KeyGroupRates map[string]float64 `json:"keyGroupRates,omitempty"`
+	TopUpRate      float64            `json:"topUpRate,omitempty"`
+	TopUpCNYPerUSD float64            `json:"topUpCnyPerUsd,omitempty"`
+	RateReadHours  int                `json:"rateReadHours,omitempty"`
+	KeyGroupRates  map[string]float64 `json:"keyGroupRates,omitempty"`
 	// what each key's read group rate is multiplied by, by its id, where
 	// it isn't 1 (@YIXIE233 on X)
 	KeyRateFactors map[string]float64 `json:"keyRateFactors,omitempty"`
@@ -1252,7 +1253,7 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 		Proxy: p.Proxy, AccountProxies: p.AccountProxies, AccountModels: p.AccountModels, AccountCaps: p.AccountCaps, AccountWindowCaps: p.AccountWindowCaps, AccountWindowAmounts: p.AccountWindowAmounts, AccountNames: p.AccountNames, Headers: p.Headers, ExtraBody: p.ExtraBody, ReplyHeaders: p.ReplyHeaders, PassHeaders: p.PassHeaders, Searches: p.Searches, Cline: p.ClinePinnable(), PinUpstream: p.PinUpstream, Unredacted: p.Unredacted, CountFree: p.CountFree, Billing: p.Billing, BillingKind: p.BillingKind(), InsecureTLS: p.InsecureTLS, TakesInsecureTLS: p.TakesInsecureTLS(), HTTP1: p.HTTP1, TakesHTTP1: p.TakesHTTP1(), ClientCert: tilde(p.ClientCert), ClientKey: tilde(p.ClientKey), ServerCA: tilde(p.ServerCA), TakesClientCert: p.TakesClientCert(), ServerPin: p.ServerPin, TakesServerPin: p.TakesServerPin(), Resolve: p.Resolve, TakesResolve: p.TakesResolve(), Addresses: p.Addresses, TakesAddresses: p.TakesAddresses(), Socket: p.Socket, TakesSocket: p.TakesSocket(), LimitRestOff: p.LimitRestOff, TakesLimitRestOff: p.TakesLimitRestOff(), UpstreamProviders: p.UpstreamProviders, ImageFilesOff: p.ImageFilesOff, TakesImageFiles: p.TakesImageFiles(), Flex: p.Flex, TakesFlex: p.TakesFlex(), TakesCheckin: provider.RelayCheckinTakes(p), NativeCompaction: p.NativeCompaction, CarriesCompaction: p.CarriesCompaction(), PassUserAgent: !p.MagpieUserAgent, OwnClient: p.OwnClient(), PassErrors: p.PassErrors, TakesPassErrors: p.TakesPassErrors(), StreamOff: p.StreamOff, AuthHeader: p.AuthHeader, BothAuth: p.BothAuth(), BalanceURL: p.BalanceURL, BalancePath: p.BalancePath, BalanceMethod: p.BalanceMethod, QuotaGroups: p.QuotaGroups, NoBalanceProbe: p.NoBalanceProbe, ModelsURL: p.ModelsURL, MediaURL: p.MediaURL, MediaAPI: p.MediaAPI, ListOff: p.ListsOff(), TakesListOff: p.Account == nil && !p.IsPlugin() && !p.DecideOnly(), TakesModelHeaders: p.Account == nil, PicksUpstream: p.PicksUpstream(), DecideAPIKind: p.DecideAPIKind(),
 		Ready: p.Ready(), Chosen: p.PicksOf(avail), Agents: make([]providerAgent, 0, len(agents)),
 		Fallback: p.Fallback, Routing: p.Routing, Sink: p.Sink, UseFirst: p.UseFirst, NoStandIn: p.NoStandIn, Affinity: p.Affinity, KeepLogin: p.KeepLogin, KeepLoginAs: p.KeepLoginAs, SwitchOnly: p.SwitchOnly, RestartApp: p.RestartApp, AutoSwitch: p.AutoSwitchOn(), Self: p.SelfAnswered(), KeepSelf: p.KeepSelf, ThisDevice: p.OnThisDevice(), CapStop: p.CapStop, CapCareful: p.CapCareful, Unlisted: p.Unlisted, NoModels: p.ServesNone(), BestInFamily: p.BestInFamily && len(p.Models) == 0 && !p.NoModels, FreeOnly: p.FreeOnly && len(p.Models) == 0 && !p.NoModels, Off: p.Off, Contexts: p.Contexts,
-		MaxConcurrency: p.MaxConcurrency, PluginConcurrency: p.PluginConcurrency(), MaxAccounts: p.MaxAccounts, PluginAccounts: p.PluginAtOnce(), PriceRate: p.PriceRate, KeyPriceRates: p.KeyPriceRates, TopUpRate: p.TopUpRate, RateReadHours: p.RateReadHours, KeyGroupRates: keyGroupRatesOf(p), KeyRateFactors: p.KeyRateFactors, EndpointPriceRates: p.EndpointPriceRates, RateEndpoints: rateEndpointsOf(p), AgentAccounts: p.AgentAccounts,
+		MaxConcurrency: p.MaxConcurrency, PluginConcurrency: p.PluginConcurrency(), MaxAccounts: p.MaxAccounts, PluginAccounts: p.PluginAtOnce(), PriceRate: p.PriceRate, KeyPriceRates: p.KeyPriceRates, TopUpRate: p.TopUpRate, TopUpCNYPerUSD: p.TopUpCNYPerUSD, RateReadHours: p.RateReadHours, KeyGroupRates: keyGroupRatesOf(p), KeyRateFactors: p.KeyRateFactors, EndpointPriceRates: p.EndpointPriceRates, RateEndpoints: rateEndpointsOf(p), AgentAccounts: p.AgentAccounts,
 		RateWindows: p.RateWindows, RateNow: rateNowOf(p, time.Now()),
 		AccountConcurrency: p.AccountConcurrency, AccountWeights: p.AccountWeights, QueueLimit: p.QueueLimit, QueueWait: p.QueueWait, FirstToken: p.FirstToken, MaxRPM: p.MaxRPM, MaxSessions: p.MaxSessions, MaxImages: p.MaxImages,
 		Outputs: provider.OutputsOf(p.ID), Compacts: provider.CompactsOf(p.ID),
@@ -2450,6 +2451,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// (@YIXIE233 on X): a number, null or 0 for none; left out,
 			// it is kept
 			TopUpRate json.RawMessage `json:"topUpRate"`
+			TopUpCNY  *bool           `json:"topUpCny"`
 			// RateReadHours is how often, in hours, its keys' group rates
 			// are read (@YIXIE233 on X): 1 to 168, null or 0 for the
 			// default six; left out, it is kept
@@ -2889,6 +2891,10 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				return
 			}
 			in.TopUpRate = topUp
+			var topUpFX float64
+			if topUp > 0 && req.TopUpCNY != nil && *req.TopUpCNY {
+				topUpFX = currentFX().Rate
+			}
 			every, keepEvery, err := rateReadHoursOf(req.RateReadHours)
 			if err != nil {
 				fail(rw, err)
@@ -3108,6 +3114,13 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				}
 				if keepTopUp && old != nil {
 					in.TopUpRate = old.TopUpRate
+					in.TopUpCNYPerUSD = old.TopUpCNYPerUSD
+				} else if in.TopUpRate > 0 {
+					if old != nil && old.TopUpRate == in.TopUpRate && old.TopUpCNYPerUSD > 0 && (req.TopUpCNY == nil || *req.TopUpCNY) {
+						in.TopUpCNYPerUSD = old.TopUpCNYPerUSD
+					} else {
+						in.TopUpCNYPerUSD = topUpFX
+					}
 				}
 				if keepEvery && old != nil {
 					in.RateReadHours = old.RateReadHours

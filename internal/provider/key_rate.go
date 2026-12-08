@@ -42,7 +42,14 @@ func (p Provider) readKeyPriceRate(keyID string) (float64, bool) {
 	if !ok {
 		return 0, false
 	}
-	return math.Round(g*p.TopUpRate*p.KeyRateFactor(keyID)*1e6) / 1e6, true
+	return math.Round(g*p.TopUpRateUSD()*p.KeyRateFactor(keyID)*1e6) / 1e6, true
+}
+
+func (p Provider) TopUpRateUSD() float64 {
+	if p.TopUpCNYPerUSD > 0 {
+		return p.TopUpRate / p.TopUpCNYPerUSD
+	}
+	return p.TopUpRate
 }
 
 // KeyRateFactor is what the key keyID's read rate is multiplied by

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -707,7 +708,8 @@ type Provider struct {
 	// group rate is read from the relay (key_rate_read.go) and the key
 	// bills at that times this, unless it has a rate in KeyPriceRates.
 	// 0 is none: no group rate is read.
-	TopUpRate float64 `json:"topUpRate,omitempty"`
+	TopUpRate      float64 `json:"topUpRate,omitempty"`
+	TopUpCNYPerUSD float64 `json:"topUpCnyPerUsd,omitempty"`
 	// RateReadHours is, for a provider with a TopUpRate, how many hours a
 	// key's read group rate stands before it is read again (@YIXIE233 on
 	// X asked for 3), 1 to 168; 0 is the default, six.
@@ -2422,6 +2424,9 @@ func normalize(p Provider) Provider {
 	p.QuotaGroups = normalQuotaGroups(p.QuotaGroups)
 	if TopUpRateOK(p.TopUpRate) != "" {
 		p.TopUpRate = 0
+	}
+	if p.TopUpRate == 0 || p.TopUpCNYPerUSD <= 0 || math.IsNaN(p.TopUpCNYPerUSD) || math.IsInf(p.TopUpCNYPerUSD, 0) {
+		p.TopUpCNYPerUSD = 0
 	}
 	if RateReadHoursOK(p.RateReadHours) != "" {
 		p.RateReadHours = 0
