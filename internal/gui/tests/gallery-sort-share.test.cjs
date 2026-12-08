@@ -120,6 +120,19 @@ const covered = (page) => page.evaluate(() => {
 });
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: the gallery toolbar fits as soon as its container narrows`, async (t) => {
+    const { page, view } = await open(t, engine, "de", 1100, true);
+    await view.locator(".rt-gal-card[data-id=busy]").waitFor();
+    const outside = await page.locator("#rtGallery").evaluate((gallery) => {
+      gallery.style.width = "220px";
+      const bounds = gallery.getBoundingClientRect();
+      return [...gallery.querySelectorAll(".rt-gal-head button, .rt-gal-head input")].flatMap((control) => {
+        const rect = control.getBoundingClientRect();
+        return rect.left < bounds.left - 0.5 || rect.right > bounds.right + 0.5 ? [control.textContent || control.placeholder] : [];
+      });
+    });
+    assert.deepEqual(outside, [], "the toolbar fits its container on the first layout after a resize");
+  });
   for (const lang of LANGS) {
     for (const width of [420, 1100]) {
       test(`${engine} ${lang} ${width}: the gallery's Sort menu asks for each order; Share… opens one's own group's sheet`, async (t) => {
