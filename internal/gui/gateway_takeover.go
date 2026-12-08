@@ -30,17 +30,16 @@ type gatewayFixJSON struct {
 	// its own tools stop — docker stop, OrbStack's window), "unseen" (no
 	// process of this user's listens: another user's, an administrator's),
 	// "denied" (a magpie this user may not end), "stuck" (it didn't end),
-	// "respawned" (something started a magpie on the port again at once:
-	// a LaunchAgent, a systemd unit, a scheduled task), "taken" (the
-	// gateway couldn't listen: another program has the port), "reserved"
+	// "taken" (the gateway couldn't listen: another program has the port), "reserved"
 	// (it couldn't, and no program has it: Windows keeps the port for
 	// Hyper-V, WSL or Docker, gateway.PortHeld.Reserved), "other"
-	// (a magpie not older than this one serves; quit it there), "error"
+	// (another magpie answers the gateway probe), "error"
 	Reason  string `json:"reason,omitempty"`
 	PID     int    `json:"pid,omitempty"`
 	Path    string `json:"path,omitempty"`
 	Port    string `json:"port,omitempty"`
 	Version string `json:"version,omitempty"`
+	Serves  string `json:"serves,omitempty"`
 	Error   string `json:"error,omitempty"` // the system's own words
 	// Name, Tailscale and Alt: for "taken", the program that has the port
 	// and whether it is Tailscale's serve or funnel, with another port to
@@ -108,7 +107,7 @@ func restartGateway() gatewayFixJSON {
 		}
 		served.CompareAndSwap(gw, nil)
 	} else if o := gateway.ServedBy(); o.Running {
-		return gatewayFixJSON{Reason: "other", Version: o.Version, Port: gateway.Port()}
+		return otherGatewayFix(o)
 	}
 	return startHere()
 }
@@ -118,7 +117,7 @@ func restartGateway() gatewayFixJSON {
 func startHere() gatewayFixJSON {
 	gw := serveGatewayLocked()
 	for deadline := time.Now().Add(startWait); gw != nil && served.Load() == gw; time.Sleep(50 * time.Millisecond) {
-		if gateway.Running() {
+		if o := gateway.ServedBy(); o.Running && gatewayAnsweredHere(gw, o) {
 			return gatewayFixJSON{OK: true}
 		}
 		if time.Now().After(deadline) {
@@ -127,9 +126,6 @@ func startHere() gatewayFixJSON {
 	}
 	// it didn't take the port: who has it
 	out := gatewayFixJSON{Reason: "taken", Port: gateway.Port()}
-	if o := gateway.ServedBy(); o.Running {
-		out.Version = o.Version
-	}
 	port, _ := strconv.Atoi(out.Port)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -140,14 +136,17 @@ func startHere() gatewayFixJSON {
 			}
 			out.PID = pid
 			out.Path, _ = proc.Executable(pid)
-			if proc.RunsMagpie(pid, out.Path) {
-				// a magpie took it back as soon as the other quit
-				out.Reason = "respawned"
-			} else if proc.IsForwarder(out.Path) {
+			if proc.IsForwarder(out.Path) {
 				out.Reason = "container"
 			}
 			break
 		}
+	}
+	if o := gateway.ServedBy(); o.Running {
+		if gatewayAnsweredHere(served.Load(), o) {
+			return gatewayFixJSON{OK: true}
+		}
+		return otherGatewayFix(o)
 	}
 	if out.Reason == "taken" {
 		if h := gateway.LastHeld(); h != nil || out.PID == 0 {
@@ -168,6 +167,14 @@ func startHere() gatewayFixJSON {
 		}
 	}
 	return out
+}
+
+func gatewayAnsweredHere(gw *gateway.Server, owner gateway.Served) bool {
+	return gw != nil && (owner.Pid == os.Getpid() || owner.Pid == 0 && gw.Addr() != "")
+}
+
+func otherGatewayFix(owner gateway.Served) gatewayFixJSON {
+	return gatewayFixJSON{Reason: "other", Port: gateway.Port(), Version: owner.Version, PID: owner.Pid, Serves: owner.Serves}
 }
 
 // quitMagpieOnPort ends the magpie (of version, as it says) listening on

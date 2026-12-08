@@ -51,11 +51,13 @@ function fixture(lang, world, theme = "light") {
 const words = {
   en: {
     quit: "Quit magpie 0.1.550 and take over", restart: "Restart gateway", running: "running",
+    start: "Start gateway", another: "running · served by another magpie",
     notMagpie: /Port 3999 is held by \/usr\/bin\/python3 \(pid 4242\), which isn't magpie/,
     container: /Port 3999 is forwarded by \/Applications\/OrbStack\.app\/.*OrbStack Helper \(pid 873\) to a container or a VM: the magpie 0\.1\.552 .*docker stop <name>.*another port in Settings/,
   },
   zh: {
     quit: "关闭 magpie 0.1.550 并接管网关", restart: "重启网关", running: "运行中",
+    start: "启动网关", another: "运行中 · 由另一个 magpie 提供",
     notMagpie: /端口 3999 被 \/usr\/bin\/python3（pid 4242）占用，它不是 magpie/,
     container: /端口 3999 由 \/Applications\/OrbStack\.app\/.*OrbStack Helper（pid 873）转发到一个容器或虚拟机：在那里应答的 magpie 0\.1\.552 .*docker stop <名称>.*换到其他端口/,
   },
@@ -116,7 +118,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const { context, page } = await open(world, "dark");
         assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
         const fix = page.locator("#gateway .gw-fix");
-        const look = await fix.evaluate((b) => {
+        const look = await page.evaluate(() => {
+          const b = document.querySelector("#gateway .gw-fix");
           const s = getComputedStyle(b), card = getComputedStyle(b.closest(".gw") || document.body);
           return { top: parseFloat(s.borderTopWidth), left: parseFloat(s.borderLeftWidth), color: s.borderTopColor, bg: s.backgroundColor, card: card.backgroundColor };
         });
@@ -153,11 +156,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await context.close();
       }
 
-      // another magpie of this version: not this page's to quit
       {
-        const world = { posts: [], gateway: { mine: false, version: "0.1.630" }, answer: () => ({ ok: true }) };
+        const owner = { mine: false, running: true, version: "0.1.630", serves: "app", pid: 11254 };
+        const world = { posts: [], gateway: { mine: false, running: false } };
+        world.answer = () => {
+          world.gateway = owner;
+          return { ok: false, reason: "other", port: "3999", ...owner };
+        };
         const { context, page } = await open(world);
+        const fix = page.locator("#gateway .gw-fix");
+        assert.equal((await fix.textContent()).trim(), w.start);
+        await fix.click();
+        const cardOwner = page.locator("#gateway .gw-owner");
+        await cardOwner.waitFor();
+        assert.equal((await cardOwner.textContent()).trim(), "magpie 0.1.630 · app · PID 11254");
+        assert.equal((await page.locator("#gateway .state").textContent()).trim(), w.another);
+        assert.equal(await page.locator("#gateway .sub.err").count(), 0);
         assert.equal(await page.locator("#gateway .gw-fix").count(), 0);
+        assert.deepEqual(world.posts, ["/api/gateway/restart"]);
         await context.close();
       }
       assert.deepEqual(errors, []);

@@ -5,17 +5,55 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
 )
+
+func TestGatewayStartFindsTheHealthyOwnerAfterAPortConflict(t *testing.T) {
+	sandboxHome(t)
+	var reads atomic.Int32
+	const ownerPID = 11254
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if reads.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprintf(w, `{"name":"magpie","version":"0.1.5756","pid":%d,"serves":"app","window":true}`, ownerPID)
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("MAGPIE_ADDR", strings.TrimPrefix(server.URL, "http://"))
+	port := gateway.Port()
+	t.Cleanup(func() {
+		gatewayMu.Lock()
+		stopServedLocked()
+		gatewayMu.Unlock()
+		gateway.ClearHeld()
+		takenSaid.Store(false)
+	})
+
+	gatewayMu.Lock()
+	out := startHere()
+	gatewayMu.Unlock()
+	if out.OK || out.Reason != "other" || out.PID != ownerPID || out.Port != port || out.Version != "0.1.5756" || out.Serves != "app" {
+		t.Fatalf("start with healthy gateway on the port: %+v", out)
+	}
+	if got := restartGateway(); got != out {
+		t.Fatalf("restart with healthy gateway on the port: %+v, want %+v", got, out)
+	}
+	if gateway.ServedBy().Pid != ownerPID || served.Load() != nil {
+		t.Fatal("the peer should still serve the gateway")
+	}
+}
 
 // fakeOlderGateway is the test binary run as another process holding the
 // gateway's port and answering as magpie 0.1.550 would, until it is ended.

@@ -139,7 +139,8 @@ function renderGatewayOwn() {
 // version or newer serving it gets none: that one is not to be quit here.
 // What stood in the way stays under it until the gateway's state changes.
 let gatewayFix = { busy: false, err: "", when: "" };
-const gatewayFixWhen = (g) => [g.running, g.mine, g.version || ""].join("|");
+const gatewayFixWhen = (g) => [g.running, g.mine, g.version, g.pid, g.serves].join("|");
+const gatewayOwner = (g) => [g.version && `magpie ${g.version}`, g.serves, g.pid && `PID ${g.pid}`].filter(Boolean).join(" · ");
 function gatewayFixButton(g, older) {
   // paused (gatewaypause.go): resumed, its agents connected again
   if (g.paused) {
@@ -185,7 +186,6 @@ function gatewayFixSays(o) {
     case "unseen": return t("magpie can't see which process holds port {port}: it runs as another user or as administrator. Quit it there.", p);
     case "denied": return t("magpie {v} (pid {pid}, {path}) runs as another user or as administrator, so this magpie can't quit it. Quit it there.", p);
     case "stuck": return t("magpie {v} (pid {pid}) didn't quit. End it in your system's process list (Activity Monitor, Task Manager).", p);
-    case "respawned": return t("Something started magpie on port {port} again at once ({path}, pid {pid}): a login item or a service keeps it running (a LaunchAgent, a systemd unit, a scheduled task). Remove that, then try again.", p);
     // Shen Bao on Discord: Windows keeps the port for Hyper-V, WSL or
     // Docker, and no program has it for netstat to show
     case "reserved": return t("Windows reserves port {port} for Hyper-V, WSL or Docker. Move the gateway to another port in Settings, or as administrator run net stop winnat, then net start winnat. To check: netsh interface ipv4 show excludedportrange protocol=tcp", p);
@@ -200,7 +200,7 @@ function gatewayFixSays(o) {
       : p.pid
       ? t("Port {port} is in use by {path} (pid {pid}): quit it, or move the gateway to another port in Settings.", p)
       : t("Port {port} is in use by another program: quit it, or move the gateway to another port in Settings.", p);
-    case "other": return t("magpie {v} serves the gateway, and it isn't older than this one: quit it there to serve the gateway here.", p);
+    case "other": return [t("running · served by another magpie"), gatewayOwner(o)].filter(Boolean).join(" · ");
   }
   return t("The gateway couldn't be served here: {error}", p);
 }
@@ -310,6 +310,10 @@ function renderGateway() {
   } else who.append(name, el("div", "sub", g.running
     ? [t(g.models === 1 ? "{n} model" : "{n} models", { n: g.models }), n ? t(n === 1 ? "{n} agent routed through it" : "{n} agents routed through it", { n }) : t("no agent routed through it yet"), t("five APIs, one URL")].join(" · ")
     : t("start it with magpie serve, or open magpie at login")));
+  if (g.running && !g.mine) {
+    const owner = gatewayOwner(g);
+    if (owner) who.append(el("div", "sub gw-owner", owner));
+  }
   if (gatewayFix.err && gatewayFix.when === gatewayFixWhen(g)) who.append(el("div", "sub old err", gatewayFix.err));
   box.append(mark, who);
   // DeepSeek's chat page, served by the gateway with its models, search

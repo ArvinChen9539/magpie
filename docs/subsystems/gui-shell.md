@@ -1808,6 +1808,10 @@ between pointerdown and pointerup to check this in Chromium and WebKit.
 
 ### Routing shown by the magpie that serves the gateway
 
+After a start or restart, a probe may find a healthy gateway owned by a
+second magpie. The controller reports that owner, and the Gateway card
+shows the serving role, PID and version when available (#9257).
+
 A magpie on this computer that does not serve the gateway shows the serving
 one's routing in its Routing page, instead of the notice that its routing
 cannot be watched here (#2606). The trigger is `served.Load()` being nil while
