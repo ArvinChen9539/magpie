@@ -388,11 +388,14 @@ func wbWriteLikeApp(p string, b []byte) error {
 		mode = fi.Mode().Perm()
 	}
 	tmp := filepath.Join(filepath.Dir(p), "."+filepath.Base(p)+"."+wbUnique()+".tmp")
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(b)
+	if err == nil {
+		err = f.Chmod(mode)
+	}
 	if err == nil {
 		err = f.Sync()
 	}
