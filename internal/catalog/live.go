@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"maps"
 	"math"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/steady"
 )
 
 // A vendor's own /models endpoint is the truth about what it serves today;
@@ -32,6 +34,16 @@ import (
 // LivePath is where the fetched model list of one provider is kept.
 func LivePath(provider string) string {
 	return appdir.JoinFile(appdir.Join(filepath.Dir(CachePath()), "models"), provider, ".json")
+}
+
+// LiveRevisionPath marks changes to the saved provider lists across processes.
+func LiveRevisionPath() string { return appdir.Join(filepath.Dir(CachePath()), "models.revision") }
+
+func liveChanged() {
+	if err := steady.WriteFile(LiveRevisionPath(), time.Now().AppendFormat(nil, time.RFC3339Nano), 0o644); err != nil {
+		log.Printf("model list revision: %v", err)
+	}
+	Touched()
 }
 
 type liveFile struct {
@@ -465,7 +477,7 @@ func saveLive(provider, base, asked string, models []Model, sides map[string][]M
 			return nil
 		}
 		if err == nil {
-			Touched()
+			liveChanged()
 		}
 		return err
 	}
@@ -499,7 +511,7 @@ func saveLive(provider, base, asked string, models []Model, sides map[string][]M
 		filememo.Look(p)
 		return nil
 	}
-	Touched()
+	liveChanged()
 	return nil
 }
 

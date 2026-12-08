@@ -32,9 +32,10 @@ var held struct {
 	fgen uint64
 	// roots is the providers' and the settings' files as last looked at
 	roots [2]rootStamp
+	live  rootStamp
 	// stamp is StampNow's files as a request holding the catalog last
 	// looked at them, at stampAt (stampNowFiles)
-	stamp   [3]rootStamp
+	stamp   [4]rootStamp
 	stampAt time.Time
 }
 
@@ -63,6 +64,11 @@ func heldFreshLocked(look bool) {
 	}
 	if !look {
 		return
+	}
+	if st := stampOf(catalog.LiveRevisionPath()); st != held.live {
+		held.live = st
+		filememo.Forget()
+		held.built, held.fgen = nil, filememo.Gen()
 	}
 	for i, path := range [2]string{Path(), settings.Path()} {
 		if st := stampOf(path); st != held.roots[i] {
@@ -173,7 +179,7 @@ func dropHeld() {
 // builds again now and then all the same.
 type Stamp struct {
 	gen, fgen, env uint64
-	roots          [3]rootStamp
+	roots          [4]rootStamp
 }
 
 // StampNow is the Stamp as things are now.
@@ -194,7 +200,7 @@ var stampLooks atomic.Int64
 // Providers page poll spent (~600 of them a poll with 200 providers).
 // Another process's write is seen by the next request, as Hold's look
 // sees it.
-func stampNowFiles() [3]rootStamp {
+func stampNowFiles() [4]rootStamp {
 	held.Lock()
 	roots, fresh := held.stamp, held.holds > 0 && !held.stampAt.IsZero() && time.Since(held.stampAt) < heldFor
 	held.Unlock()
@@ -202,7 +208,7 @@ func stampNowFiles() [3]rootStamp {
 		return roots
 	}
 	stampLooks.Add(1)
-	roots = [3]rootStamp{stampOf(Path()), stampOf(settings.Path()), stampOf(catalog.CachePath())}
+	roots = [4]rootStamp{stampOf(Path()), stampOf(settings.Path()), stampOf(catalog.CachePath()), stampOf(catalog.LiveRevisionPath())}
 	held.Lock()
 	if held.holds > 0 {
 		held.stamp, held.stampAt = roots, time.Now()
