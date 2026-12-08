@@ -50,6 +50,7 @@ func startBackend() (gw *gateway.Server) {
 	gateway.Window = true // the routing this process serves is shown on its page
 	gw = serveGateway()
 	go watchGateway(backendCtx, gatewayWatch)
+	keepReaching(watchBarkDaily)
 	// Claude's way out looked up in this process, for its editor, the
 	// line over Providers and the tray, when another magpie serves the
 	// gateway too (egress.Keep: one at a time with the gateway's)

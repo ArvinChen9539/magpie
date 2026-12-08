@@ -12,6 +12,8 @@ import (
 
 	"github.com/yetone/magpie/internal/bark"
 	"github.com/yetone/magpie/internal/chatpush"
+	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
@@ -118,17 +120,34 @@ type barkDaily struct {
 	retryAt time.Time
 }
 
-func (d *barkDaily) lastDay() string {
-	if d.sent != "" {
-		return d.sent
-	}
+func (d *barkDaily) lastDay() (string, error) {
 	var m struct {
 		Day string `json:"day"`
 	}
-	if b, err := os.ReadFile(d.path); err == nil {
-		json.Unmarshal(b, &m)
+	b, err := os.ReadFile(d.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
 	}
-	return m.Day
+	if err != nil {
+		return "", err
+	}
+	err = json.Unmarshal(b, &m)
+	return m.Day, err
+}
+
+func tryAlertLock(path string) (func(), bool) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, false
+	}
+	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, false
+	}
+	if held, err := filelock.TryLock(lock); err != nil || !held {
+		lock.Close()
+		return nil, false
+	}
+	return func() { lock.Close() }, true
 }
 
 // step pushes the day's summary when it is due at now: Settings has a
@@ -151,7 +170,16 @@ func (d *barkDaily) step(now time.Time, s settings.Settings, build func() (strin
 	y, mo, dd := now.Date()
 	at := time.Date(y, mo, dd, h, m, 0, 0, now.Location())
 	day := now.Format("2006-01-02")
-	if now.Before(at) || now.Sub(at) > barkLate || d.lastDay() == day || now.Before(d.retryAt) {
+	if now.Before(at) || now.Sub(at) > barkLate || d.sent == day || now.Before(d.retryAt) {
+		return false
+	}
+	unlock, held := tryAlertLock(d.path + ".lock")
+	if !held {
+		return false
+	}
+	defer unlock()
+	last, err := d.lastDay()
+	if err != nil || last == day {
 		return false
 	}
 	title, body := build()
@@ -161,9 +189,9 @@ func (d *barkDaily) step(now time.Time, s settings.Settings, build func() (strin
 		return false
 	}
 	d.sent = day
-	if b, err := json.Marshal(map[string]string{"day": day}); err == nil {
-		os.MkdirAll(filepath.Dir(d.path), 0o755)
-		os.WriteFile(d.path, append(b, '\n'), 0o600)
+	b, _ := json.Marshal(map[string]string{"day": day})
+	if err := edit.WriteAtomic(d.path, append(b, '\n')); err != nil {
+		log.Println("daily summary mark:", err)
 	}
 	return true
 }
@@ -186,17 +214,20 @@ func barkSummary(ctx context.Context, now time.Time) (title, body string) {
 // watchBarkDaily pushes the daily summary at the time Settings names, to
 // every channel it has, until ctx ends. A summary one channel took is not
 // sent again for another that failed.
+var barkDailyEvery = time.Minute
+
 func watchBarkDaily(ctx context.Context) {
 	d := &barkDaily{path: filepath.Join(settings.Dir(), "bark-daily.json")}
-	t := time.NewTicker(time.Minute)
+	t := time.NewTicker(barkDailyEvery)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case now := <-t.C:
-			d.step(now, settings.Load(), func() (string, string) { return barkSummary(ctx, now) }, func(title, body string) error {
-				return pushAll(ctx, channels(settings.Load()), title, body)
+			s := settings.Load()
+			d.step(now, s, func() (string, string) { return barkSummary(ctx, now) }, func(title, body string) error {
+				return pushAll(ctx, channels(s), title, body)
 			})
 		}
 	}
