@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -139,17 +140,7 @@ func ixUnserved(req ixRequest) string {
 
 // ixGeminiBody is req as a generateContent body.
 func ixGeminiBody(req ixRequest) ([]byte, error) {
-	contents, err := ixContents(req.Input)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]any{"contents": contents}
-	if sys, err := ixSystem(req.SystemInstruction); err != nil {
-		return nil, err
-	} else if sys != "" {
-		out["systemInstruction"] = map[string]any{"parts": []map[string]any{{"text": sys}}}
-	}
-	var decls []map[string]any
+	var funcs ixFunctions
 	var tools []map[string]any
 	for i, raw := range req.Tools {
 		var t map[string]any
@@ -159,18 +150,9 @@ func ixGeminiBody(req ixRequest) ([]byte, error) {
 		typ, _ := t["type"].(string)
 		switch typ {
 		case "function":
-			name, _ := t["name"].(string)
-			if name == "" {
-				return nil, fmt.Errorf("tools[%d]: a function needs a name", i)
+			if err := funcs.add(fmt.Sprintf("tools[%d]", i), t); err != nil {
+				return nil, err
 			}
-			d := map[string]any{"name": name}
-			if desc, _ := t["description"].(string); desc != "" {
-				d["description"] = desc
-			}
-			if p, ok := t["parameters"]; ok && p != nil {
-				d["parametersJsonSchema"] = p
-			}
-			decls = append(decls, d)
 		case "google_search":
 			tools = append(tools, map[string]any{"googleSearch": map[string]any{}})
 		case "url_context":
@@ -180,6 +162,20 @@ func ixGeminiBody(req ixRequest) ([]byte, error) {
 		default:
 			return nil, fmt.Errorf("tools[%d]: magpie doesn't serve the %q tool", i, typ)
 		}
+	}
+	contents, err := ixContents(req.Input, &funcs)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"contents": contents}
+	if sys, err := ixSystem(req.SystemInstruction); err != nil {
+		return nil, err
+	} else if sys != "" {
+		out["systemInstruction"] = map[string]any{"parts": []map[string]any{{"text": sys}}}
+	}
+	decls := funcs.decls
+	if funcs.index != nil {
+		decls = slices.DeleteFunc(decls, func(decl map[string]any) bool { return decl == nil })
 	}
 	if len(decls) > 0 {
 		tools = append([]map[string]any{{"functionDeclarations": decls}}, tools...)
@@ -424,7 +420,7 @@ func ixSystem(raw json.RawMessage) (string, error) {
 // turn's content, or the conversation as steps (user_input, model_output,
 // thought, function_call, function_result) or as turns with a role.
 // Consecutive parts of one role go in one content, as Gemini has them.
-func ixContents(raw json.RawMessage) ([]map[string]any, error) {
+func ixContents(raw json.RawMessage, funcs *ixFunctions) ([]map[string]any, error) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, errors.New("input is required")
@@ -482,6 +478,17 @@ func ixContents(raw json.RawMessage) ([]map[string]any, error) {
 		}
 		typ, _ := it["type"].(string)
 		switch typ {
+		case "system_input":
+			text, err := ixSystemUpdateText(where, it["content"])
+			if err != nil {
+				return nil, err
+			}
+			if err := funcs.apply(where, it); err != nil {
+				return nil, err
+			}
+			if text != "" {
+				add("user", map[string]any{"text": text})
+			}
 		case "user_input", "model_output":
 			parts, err := ixBlocks(where, it["content"])
 			if err != nil {

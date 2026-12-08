@@ -4748,6 +4748,20 @@ reads every system message (`systemRaw`). `TestChatLateSystemKeepsTheCachedPrefi
 and `TestChatLateSystemOnGeminiAndRules` check it on the Messages,
 Responses and Gemini builds.
 
+### Mid-conversation updates in Google Interactions
+
+The Interactions gateway accepts OpenCode's `system_input` steps (#9454).
+The GenerateContent request it builds has one top-level `systemInstruction`
+and one tool list. It sends a text update at its position in the conversation
+as an escaped `<system-update>` user part, with the same reduced authority
+as OpenCode's fallback for backends without native updates. The original
+top-level instruction keeps its place. Function tool changes are applied in
+history order, with each step's removals before its additions, so a tool can
+be replaced under the same name. The generated tool list offers the final
+set for the next reply, and history still includes past calls and results
+for removed tools. `TestInteractionsSystemUpdates` checks this through the
+gateway and `TestInteractionsSystemUpdateShapes` checks individual updates.
+
 ## A Responses WebSocket
 
 Codex speaks Responses over a WebSocket to its own provider, which magpie's

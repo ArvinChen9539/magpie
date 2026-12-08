@@ -300,6 +300,140 @@ func TestInteractionsToolRoundTrip(t *testing.T) {
 	}
 }
 
+func TestInteractionsSystemUpdates(t *testing.T) {
+	up := &geminiUp{replies: [][]string{{
+		`{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"id":"next","name":"forecast","args":{"days":3}}}]},"finishReason":"STOP"}]}`,
+	}}}
+	ixGemini(t, up)
+	w := ixPost(t, New().Handler(), "", `{
+		"model":"gemini-3.8-flash","stream":true,"store":false,
+		"system_instruction":"Use tools for weather questions.",
+		"tools":[{"type":"function","name":"weather"},{"type":"function","name":"units","description":"Old definition","parameters":{"type":"object"}}],
+		"input":[
+			{"type":"user_input","content":[{"type":"text","text":"Weather in Paris?"}]},
+			{"type":"function_call","id":"old","name":"weather","arguments":{"city":"Paris"},"signature":"signed"},
+			{"type":"function_result","call_id":"old","name":"weather","result":{"temperature":22}},
+			{"type":"model_output","content":[{"type":"text","text":"…"}]},
+			{"type":"system_input","content":[{"type":"text","text":"Reply in French <only>."}],"removed_tools":[{"type":"function","name":"weather"}],"added_tools":[{"type":"function","name":"forecast","parameters":{"type":"object"}}]},
+			{"type":"user_input","content":[{"type":"text","text":"Continue."}]},
+			{"type":"model_output","content":[{"type":"text","text":"Il fait beau."}]},
+			{"type":"system_input","removed_tools":[{"type":"function","name":"units"}],"added_tools":[{"type":"function","name":"units","description":"New definition","parameters":{"type":"object","properties":{"metric":{"type":"boolean"}}}}]},
+			{"type":"user_input","content":[{"type":"text","text":"And the forecast?"}]}
+		]
+	}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(strings.Join(ixShape(t, w.Body.String()), "\n"), "function_call id=next name=forecast") {
+		t.Errorf("reply did not carry the new tool's call: %s", w.Body.String())
+	}
+	up.mu.Lock()
+	defer up.mu.Unlock()
+	if len(up.bodies) != 1 {
+		t.Fatalf("upstream asked %d times", len(up.bodies))
+	}
+	var sent struct {
+		Contents []struct {
+			Role  string
+			Parts []map[string]any
+		}
+		Tools             []map[string]json.RawMessage
+		SystemInstruction struct{ Parts []struct{ Text string } }
+	}
+	body, err := json.Marshal(up.bodies[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(body, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent.SystemInstruction.Parts) != 1 || sent.SystemInstruction.Parts[0].Text != "Use tools for weather questions." {
+		t.Errorf("top-level instruction changed: %s", body)
+	}
+	if len(sent.Tools) != 1 ||
+		string(sent.Tools[0]["functionDeclarations"]) != `[{"name":"forecast","parametersJsonSchema":{"type":"object"}},{"description":"New definition","name":"units","parametersJsonSchema":{"properties":{"metric":{"type":"boolean"}},"type":"object"}}]` {
+		t.Errorf("wrong current tools: %s", body)
+	}
+	if len(sent.Contents) != 7 {
+		t.Fatalf("wrong conversation: %s", body)
+	}
+	call := sent.Contents[1].Parts[0]
+	result := sent.Contents[2].Parts[0]
+	if sent.Contents[1].Role != "model" || call["thoughtSignature"] != "signed" || fmt.Sprint(call["functionCall"]) != "map[args:map[city:Paris] id:old name:weather]" ||
+		sent.Contents[2].Role != "user" || fmt.Sprint(result["functionResponse"]) != "map[id:old name:weather response:map[temperature:22]]" {
+		t.Errorf("wrong tool history: %s", body)
+	}
+	update := sent.Contents[4]
+	if update.Role != "user" || len(update.Parts) != 2 || update.Parts[0]["text"] != "<system-update>\nReply in French &lt;only&gt;.\n</system-update>" || update.Parts[1]["text"] != "Continue." {
+		t.Errorf("wrong chronological update: %s", body)
+	}
+	if last := sent.Contents[6]; last.Role != "user" || len(last.Parts) != 1 || last.Parts[0]["text"] != "And the forecast?" {
+		t.Errorf("wrong turn after the tool-only update: %s", body)
+	}
+}
+
+func TestInteractionsSystemUpdateShapes(t *testing.T) {
+	for _, test := range []struct {
+		name, update, want, absent, err string
+	}{
+		{name: "text only", update: `{"type":"system_input","content":[{"type":"text","text":"one"},{"type":"text","text":"two"}]}`, want: `one\ntwo`, absent: `"systemInstruction"`},
+		{name: "remove last function", update: `{"type":"system_input","removed_tools":[{"type":"function","name":"weather"}]}`, want: `"tools":[{"codeExecution":{}}]`, absent: `"functionDeclarations"`},
+		{name: "add to empty", update: `{"type":"system_input","removed_tools":[{"type":"function","name":"weather"}],"added_tools":[{"type":"function","name":"forecast"}]}`, want: `"functionDeclarations":[{"name":"forecast"}]`, absent: `"name":"weather"`},
+		{name: "already active", update: `{"type":"system_input","added_tools":[{"type":"function","name":"weather"}]}`, err: `input[0].added_tools[0]: function "weather" is already active`},
+		{name: "unsupported dynamic tool", update: `{"type":"system_input","removed_tools":[{"type":"code_execution"}]}`, err: `input[0].removed_tools[0]: expected a function`},
+		{name: "non-text content", update: `{"type":"system_input","content":[{"type":"image","uri":"image"}]}`, err: `input[0].content[0]: expected a text block`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			body, err := ixGeminiBody(ixRequest{
+				Input: json.RawMessage(`[` + test.update + `,{"type":"user_input","content":[{"type":"text","text":"Continue."}]}]`),
+				Tools: []json.RawMessage{json.RawMessage(`{"type":"function","name":"weather"}`), json.RawMessage(`{"type":"code_execution"}`)},
+			})
+			if test.err != "" {
+				if err == nil || err.Error() != test.err {
+					t.Fatalf("error %v, want %q", err, test.err)
+				}
+				return
+			}
+			if err != nil || !strings.Contains(string(body), test.want) || strings.Contains(string(body), test.absent) {
+				t.Fatalf("body %s, error %v, want %q without %q", body, err, test.want, test.absent)
+			}
+		})
+	}
+}
+
+func TestInteractionsSystemUpdateToChat(t *testing.T) {
+	up := &fake{t: t, ctype: "application/json", reply: `{"id":"next","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"Bonjour"},"finish_reason":"stop"}]}`}
+	srv := setup(t, provider.Chat, up)
+	w := ixPost(t, New().Handler(), "", `{
+		"model":"fake/m1","stream":false,
+		"tools":[{"type":"function","name":"old"}],
+		"input":[
+			{"type":"user_input","content":[{"type":"text","text":"Hello"}]},
+			{"type":"model_output","content":[{"type":"text","text":"Hello"}]},
+			{"type":"system_input","content":[{"type":"text","text":"Reply in French."}],"removed_tools":[{"type":"function","name":"old"}],"added_tools":[{"type":"function","name":"new"}]},
+			{"type":"user_input","content":[{"type":"text","text":"Continue."}]}
+		]
+	}`)
+	srv.Close()
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"text":"Bonjour"`) {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	var sent struct {
+		Messages []struct{ Role, Content string }
+		Tools    []struct{ Function struct{ Name string } }
+	}
+	if err := json.Unmarshal(up.got, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent.Tools) != 1 || sent.Tools[0].Function.Name != "new" {
+		t.Errorf("wrong current tools: %s", up.got)
+	}
+	if len(sent.Messages) != 3 || sent.Messages[1].Role != "assistant" || sent.Messages[2].Role != "user" ||
+		!strings.Contains(sent.Messages[2].Content, "<system-update>\nReply in French.\n</system-update>") || !strings.HasSuffix(sent.Messages[2].Content, "Continue.") {
+		t.Errorf("wrong chronological update: %s", up.got)
+	}
+}
+
 // Any model magpie serves answers, a Chat Completions one too: streamed
 // as OpenCode asks, and whole as the API gives it without stream.
 func TestInteractionsAnyModel(t *testing.T) {
