@@ -22,6 +22,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/cpu"
+
 	"github.com/yetone/magpie/internal/ghtoken"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/libc"
@@ -143,22 +145,47 @@ func missingLibs(out string) string {
 	return fmt.Sprintf("this system lacks %s, which Bun needs (on Alpine: apk add libstdc++ libgcc), or set MAGPIE_BUN to a bun that runs here", strings.Join(libs, ", "))
 }
 
-// whyDied adds to the error of a host that died starting what the bun it
-// ran on says when asked its version, when that is a library it lacks.
-func whyDied(ctx context.Context, bun string, err error) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+func probeBun(ctx context.Context, bun string, budget time.Duration, missingSSE42 bool) error {
+	probe, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	out, verr := command(ctx, bun, "--version").CombinedOutput()
-	if verr == nil {
-		return err
+	out, err := command(probe, bun, "--version").CombinedOutput()
+	if err == nil {
+		return nil
 	}
-	if ue := wontLoad(bun, verr); ue != nil {
-		return fmt.Errorf("%w (%v)", ue, err)
+	if typed := wontLoad(bun, err); typed != nil {
+		return typed
 	}
 	if hint := missingLibs(string(out)); hint != "" {
 		return fmt.Errorf("%s: %w", hint, err)
 	}
-	return err
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(probe.Err(), context.DeadlineExceeded) {
+		if missingSSE42 {
+			return &BunUnstartableError{Bun: bun, Why: "cpu", Err: fmt.Errorf("SSE4.2 is unavailable to this process and bun --version timed out: %w", probe.Err())}
+		}
+		return fmt.Errorf("Bun startup check (%s --version) timed out: %w", bun, probe.Err())
+	}
+	if hint := cantStart(bun, err); hint != err {
+		return hint
+	}
+	if said := bunSaid(string(out), 6); said != "" {
+		return fmt.Errorf("Bun startup check (%s --version): %w: %s", bun, err, said)
+	}
+	return fmt.Errorf("Bun startup check (%s --version): %w", bun, err)
+}
+
+func managedBunLacksSSE42() bool {
+	if os.Getenv("MAGPIE_BUN") != "" || runtime.GOARCH != "amd64" || !cpu.Initialized || cpu.X86.HasSSE42 {
+		return false
+	}
+	for _, setting := range strings.Split(os.Getenv("GODEBUG"), ",") {
+		if setting == "cpu.all=off" || setting == "cpu.sse42=off" {
+			return false
+		}
+	}
+	return true
 }
 
 // cantStart says what it means when a bun that is on disk can't be

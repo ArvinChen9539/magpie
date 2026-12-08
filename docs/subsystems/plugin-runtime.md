@@ -498,6 +498,15 @@ remembering its layer (`Source`):
 
 ## Failure and compatibility
 
+- Before running the community plugin host, magpie gives `bun --version`
+  up to 10 seconds. The probe reports loader errors and known Windows or
+  illegal-instruction exits. A probe timeout reports a CPU incompatibility
+  only when the managed x64 Bun needs SSE4.2 and the process cannot see that
+  instruction set. Other probe timeouts report a failed startup check. A
+  `MAGPIE_BUN` override can use a custom build, so its timeout alone carries
+  no CPU diagnosis. The host also checks known process exit statuses when
+  initialization fails. See [`bun.go`](../../internal/plugin/bun.go) and
+  [`host.go`](../../internal/plugin/host.go).
 - A plugins.yml that can't be read or doesn't parse, or names another
   preset, is an error, never an empty file. `Refresh` returns it and leaves
   the runtime as it was; before the first good read every plugin is on, as

@@ -1139,14 +1139,12 @@ func start(ctx context.Context) (*host, error) {
 		return nil, err
 	}
 	h, crashed, err := startOn(ctx, bun)
-	if crashed {
-		err = whyDied(ctx, bun, err)
-	}
-	if err == nil || !crashed || os.Getenv("MAGPIE_BUN") != "" {
+	var unstartable *BunUnstartableError
+	if err == nil || !crashed || errors.As(err, &unstartable) || os.Getenv("MAGPIE_BUN") != "" {
 		// a Bun that can't be started at all isn't fallen back from: the
 		// one before is the same build for this system, and setting this
 		// one aside would mark a good version bad (#1877)
-		return h, cantStart(bun, err)
+		return h, err
 	}
 	// the Bun magpie last took died starting the host: the one before it,
 	// and the new one set aside when that one starts it
@@ -1187,6 +1185,9 @@ func cancelCatalogSyncs() {
 // startOn starts the host on the bun given; crashed is whether it died
 // before it started.
 func startOn(ctx context.Context, bun string) (*host, bool, error) {
+	if err := probeBun(ctx, bun, 10*time.Second, managedBunLacksSSE42()); err != nil {
+		return nil, false, err
+	}
 	js, err := hostFile()
 	if err != nil {
 		return nil, false, err
@@ -1255,7 +1256,7 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 	tree, waited, err := output.StartTree(cmd)
 	if err != nil {
 		live.Unlock()
-		return nil, false, err
+		return nil, false, cantStart(bun, err)
 	}
 	if live.efficient {
 		tree.SetEfficiencyMode(true)
@@ -1349,6 +1350,11 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 	if err != nil {
 		crashed := !h.alive()
 		h.stop()
+		if !h.alive() {
+			if typed := wontLoad(bun, h.wait()); typed != nil {
+				return nil, true, typed
+			}
+		}
 		return nil, crashed, fmt.Errorf("starting plugins: %w", err)
 	}
 	res.Plugins = append(res.Plugins, held...)

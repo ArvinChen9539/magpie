@@ -130,3 +130,70 @@ func TestHostOnUnstartableBunSaysWhy(t *testing.T) {
 		t.Fatalf("Providers on a bun stopped by SIGILL: %v", err)
 	}
 }
+
+func init() {
+	switch os.Getenv("MAGPIE_TEST_BUN_STARTUP") {
+	case "ok":
+		fmt.Println(BunVersion)
+		os.Exit(0)
+	case "hang":
+		if len(os.Args) != 2 || os.Args[1] != "--version" {
+			os.Exit(2)
+		}
+		time.Sleep(time.Hour)
+		os.Exit(3)
+	case "illegal instruction":
+		if len(os.Args) != 2 || os.Args[1] != "--version" {
+			os.Exit(2)
+		}
+		code := uint32(statusIllegalInstruction)
+		os.Exit(int(code))
+	}
+}
+
+func TestBunStartupProbeTimeoutNeedsCPUEvidence(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MAGPIE_TEST_BUN_STARTUP", "hang")
+	for _, missingSSE42 := range []bool{false, true} {
+		err := probeBun(context.Background(), self, 2*time.Second, missingSSE42)
+		var unstartable *BunUnstartableError
+		if errors.As(err, &unstartable) != missingSSE42 || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "--version") {
+			t.Fatalf("startup probe with missing SSE4.2=%t: %v", missingSSE42, err)
+		}
+		if missingSSE42 && unstartable.Why != "cpu" {
+			t.Fatalf("startup probe with missing SSE4.2: %+v", unstartable)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var unstartable *BunUnstartableError
+	if err := probeBun(ctx, self, time.Minute, true); !errors.Is(err, context.Canceled) || errors.As(err, &unstartable) {
+		t.Fatalf("cancelled startup probe: %v", err)
+	}
+	t.Setenv("MAGPIE_TEST_BUN_STARTUP", "ok")
+	if err := probeBun(context.Background(), self, 10*time.Second, true); err != nil {
+		t.Fatalf("a Bun that answers --version is usable: %v", err)
+	}
+}
+
+func TestBunStartupWindowsExitBeforeHost(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("requires a Windows process exit status")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MAGPIE_BUN", self)
+	t.Setenv("MAGPIE_TEST_BUN_STARTUP", "illegal instruction")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err = start(ctx)
+	var unstartable *BunUnstartableError
+	if !errors.As(err, &unstartable) || unstartable.Why != "cpu" || unstartable.Bun != self {
+		t.Fatalf("starting Bun with STATUS_ILLEGAL_INSTRUCTION: %v", err)
+	}
+}
