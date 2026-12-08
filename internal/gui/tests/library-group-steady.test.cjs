@@ -73,23 +73,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
     t.after(() => browser.close());
     for (const lang of (process.env.LANGS ? process.env.LANGS.split(",") : LANGS)) for (const width of [980, 420]) {
-      await t.test(lang + " " + width, async () => {
+      await t.test(lang + " " + width, async (caseTest) => {
         const height = 760;
-        const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
-        const page = await ctx.newPage();
-        page.setDefaultTimeout(8000);
-        page.setDefaultNavigationTimeout(60000);
         const errors = [];
-        page.on("pageerror", (e) => errors.push(e.message));
-        await page.route("**/*", server(lang));
-        const v = page.locator("#view-library");
+        let ctx, page, v;
+        caseTest.after(() => ctx?.close());
         let tab = "skills";
         const open = async (id) => {
           tab = id;
-          await page.goto("http://magpie.test/");
-          await page.evaluate((id) => { localStorage.clear(); localStorage.setItem("magpie.libTab", id); }, id);
-          await page.reload();
-          await page.locator('button[data-view="library"]').click();
+          await ctx?.close();
+          ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
+          await ctx.addInitScript((id) => localStorage.setItem("magpie.libTab", id), id);
+          page = await ctx.newPage();
+          page.setDefaultTimeout(8000);
+          page.setDefaultNavigationTimeout(60000);
+          page.on("pageerror", (e) => errors.push(e.message));
+          await page.route("**/*", server(lang));
+          v = page.locator("#view-library");
+          await page.goto("http://magpie.test/?view=library");
         };
         const top = (head) => head.evaluate((h) => h.getBoundingClientRect().top);
         const settle = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
@@ -192,7 +193,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "the page scrolls sideways");
         assert.deepEqual(errors, []);
-        await ctx.close();
       });
     }
   });
