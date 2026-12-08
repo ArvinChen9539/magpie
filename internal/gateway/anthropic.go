@@ -2300,6 +2300,9 @@ func (e *anthropicEncoder) event(ev Event) {
 	case KError:
 		e.close()
 		typ := "api_error"
+		if ev.Status == 529 && ev.Code == "server_is_overloaded" {
+			typ = "overloaded_error"
+		}
 		if ev.Status == http.StatusRequestEntityTooLarge && ev.Code != "context_length_exceeded" {
 			// the same type a 413 JSON body carries (writeErrorSaid)
 			typ = "request_too_large"

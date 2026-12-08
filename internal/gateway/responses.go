@@ -2308,6 +2308,7 @@ func (d *responsesDecoder) decode(data string, emit func(Event)) error {
 			if status == 0 {
 				status = namedEventStatus(data)
 			}
+			code, status = responsesOverload(data, code, status)
 			emit(Event{Kind: KError, Text: cmp.Or(msg, streamErrorText(data)), Code: code, Status: status, Said: said, Resets: saidResets(data, time.Now())})
 			return nil
 		}
@@ -2347,9 +2348,22 @@ func (d *responsesDecoder) decode(data string, emit func(Event)) error {
 		if status == 0 {
 			status = namedEventStatus(data)
 		}
+		code, status = responsesOverload(data, code, status)
 		emit(Event{Kind: KError, Text: cmp.Or(msg, streamErrorText(data)), Code: code, Status: status, Said: said, Resets: saidResets(data, time.Now())})
 	}
 	return nil
+}
+
+func responsesOverload(data, code string, status int) (string, int) {
+	if code != "" || (status != 0 && status != http.StatusBadGateway && status != http.StatusServiceUnavailable && status != 529) {
+		return code, status
+	}
+	if slices.ContainsFunc(gjson.GetMany(data, "response.error.code", "error.code", "code"), func(value gjson.Result) bool {
+		return value.String() == "server_is_overloaded"
+	}) {
+		return "server_is_overloaded", 529
+	}
+	return code, status
 }
 
 // requestRefused is 400 and the vendor's error, as {"error":{…}}, when a
