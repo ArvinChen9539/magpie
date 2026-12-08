@@ -11862,6 +11862,7 @@ function routingPage(part) {
       // its box
       const smart = el("button", "text rt-gsmartbtn rt-gsmartedit");
       smart.type = "button";
+      smart.dataset.scrollEndsClear = "";
       smart.append(svg(SPARK, 13, 1.4), el("span", "", t("Smart edit")));
       smart.title = t("Say what to change and magpie drafts it from your models");
       smart.setAttribute("aria-label", t("Smart edit"));
@@ -11947,6 +11948,7 @@ function routingPage(part) {
       ed.append(el("label", "", t("ID")), iw);
     }
     showId();
+      hist.dataset.scrollEndsClear = "";
 
     // members, in order: the first is what an agent is told the model can do.
     // More are picked with the model picker the agents use.
