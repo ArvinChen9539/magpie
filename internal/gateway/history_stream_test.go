@@ -90,6 +90,60 @@ func TestDayGoesOnInANumberedFile(t *testing.T) {
 	}
 }
 
+func TestRoutingHistoryBoundsDecodeAcrossShards(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	now := historyNoon(t)
+	old := historyFileBytes
+	historyFileBytes = 1
+	t.Cleanup(func() { historyFileBytes = old })
+	detail := strings.Repeat("x", 512)
+	for _, id := range []int64{1, 4, 2, 3} {
+		saveRoute(Route{ID: id, Time: now.Add(time.Duration(id) * time.Second), Error: detail, Done: true})
+	}
+	parsed := historyParsed.Load()
+	days, routes, cut := historyView(historyDay(now), 1400, false)
+	if !cut || len(days) != 1 || days[0].Requests != 4 || len(routes) != 2 || routes[0].ID != 3 || routes[1].ID != 4 {
+		t.Fatalf("history window: days %+v, routes %d, cut %t", days, len(routes), cut)
+	}
+	if got := historyParsed.Load() - parsed; got != 2 {
+		t.Fatalf("decoded %d full routes, want 2", got)
+	}
+	if route, ok := HistoryRoute(2, now); !ok || route.Error != detail {
+		t.Fatal("the omitted route lost its full detail")
+	}
+}
+
+func TestHistoryFactsKeepContextAndReplayData(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	now := historyNoon(t)
+	saveRoute(Route{ID: 1, Time: now, Done: true, Agent: "codex", Session: "session", Folder: "work", Prompt: &Prompt{Tokens: 42}, Rule: &RuleHit{Tokens: 42},
+		Group: &GroupRef{ID: "group"}, Usage: []RouteUsage{{CacheRead: 3}}, Order: []Weighed{{ID: "relay"}}, Left: []Weighed{{ID: "other"}}, Tries: []Try{{ID: "relay"}}})
+	_, routes, _ := HistoryFacts(historyDay(now))
+	if len(routes) != 1 {
+		t.Fatalf("got %d routes, want one", len(routes))
+	}
+	got := routes[0]
+	if len(got.Order)+len(got.Left)+len(got.Tries) != 0 || got.Session != "session" || got.Folder != "work" ||
+		got.Group == nil || got.Group.ID != "group" || got.Prompt == nil || got.Prompt.Tokens != 42 || got.Rule == nil || got.Rule.Tokens != 42 ||
+		len(got.Usage) != 1 || got.Usage[0].CacheRead != 3 {
+		t.Fatalf("unexpected projected route: %+v", got)
+	}
+}
+
+func TestRoutingHistoryContinuesAfterOversizedRow(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	now := historyNoon(t)
+	saveRoute(Route{ID: 1, Time: now, Error: strings.Repeat("x", 16<<20), Done: true})
+	saveRoute(Route{ID: 2, Time: now.Add(time.Second), Model: "relay/chat", Done: true})
+	days, routes, cut := RoutingHistory(historyDay(now))
+	if !cut || len(days) != 1 || days[0].Requests != 2 || len(routes) != 1 || routes[0].ID != 2 {
+		t.Fatalf("history after a large row: days %+v, routes %d, cut %t", days, len(routes), cut)
+	}
+	if route, ok := HistoryRoute(2, now); !ok || route.Model != "relay/chat" {
+		t.Fatal("the following route could not be looked up")
+	}
+}
+
 // Today's files hold at most historyDayBytes: the oldest go, the latest stays.
 func TestTodayCapped(t *testing.T) {
 	dir := t.TempDir()

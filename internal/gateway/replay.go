@@ -120,7 +120,7 @@ func RecentRequests(group string) (routes []Route, scope string) {
 		if i >= replayDays || len(own) >= replayMax {
 			break
 		}
-		_, rs, _ := History(d.Day)
+		_, rs, _ := HistoryFacts(d.Day)
 		var a, o []Route
 		for _, r := range rs {
 			if !replayableRoute(r) {

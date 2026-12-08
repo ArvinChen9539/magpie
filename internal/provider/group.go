@@ -1696,6 +1696,10 @@ func membersOff(entries []Entry, all []Group, g Group, off func(pid, model strin
 // most of what the Providers page spent on groups. A model also says is
 // the group's whatever p's picks are (FindDrawingGroup); nil for none.
 func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(pid, model string) bool, also func(p Provider, model string) bool) []Member {
+	return walkGroupMembers(entries, find, all, g, off, also, nil)
+}
+
+func walkGroupMembers(entries []Entry, find entryOf, all []Group, g Group, off func(pid, model string) bool, also func(p Provider, model string) bool, catalogGroups map[string]*Group) []Member {
 	// made at the group's own count: a Member is large, and growing out
 	// by append was 9 MB of what forty polls of the Providers page
 	// allocated with real accounts. A group in it can add more.
@@ -1716,19 +1720,54 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 		}
 		return ultra
 	}
-	var walk func(g Group, path []string, via []Group, in []string, redact string)
-	walk = func(g Group, path []string, via []Group, in []string, redact string) {
+	type branch struct{ root, group string }
+	var finished map[branch]int
+	if catalogGroups != nil {
+		finished = make(map[branch]int)
+	}
+	var walk func(g Group, path []string, via []Group, in []string, redact string) bool
+	walk = func(g Group, path []string, via []Group, in []string, redact string) bool {
+		complete := true
 		redact = RedactWith(redact, g.Redact)
 		for _, id := range g.routes() {
 			if gid, ok := strings.CutPrefix(id, GroupPrefix); ok {
-				sub, ok := groupOf(all, gid)
-				if !ok || sub.Disabled || slices.Contains(in, gid) || len(via) >= maxNest {
-					continue // gone, switched off, a loop, or deeper than anyone nests
+				if slices.Contains(in, gid) || len(via) >= maxNest {
+					complete = false
+					continue
 				}
-				// its own copy: all may be the groups held (sharedGroupsIn),
-				// and a member's Via and EffortMap are its caller's
-				sub = cloneGroup(sub).Within(g)
-				walk(sub, append(slices.Clone(path), id), append(slices.Clone(via), sub.Live()), append(slices.Clone(in), gid), redact)
+				var sub Group
+				if catalogGroups != nil {
+					indexed := catalogGroups[gid]
+					if indexed == nil || indexed.Disabled {
+						continue
+					}
+					sub = *indexed
+				} else {
+					var found bool
+					sub, found = groupOf(all, gid)
+					if !found || sub.Disabled {
+						continue
+					}
+					sub = cloneGroup(sub)
+				}
+				root := id
+				if len(path) != 0 {
+					root = path[0]
+				}
+				key := branch{root, gid}
+				depth := len(via) + 1
+				if prior, ok := finished[key]; ok && prior <= depth {
+					continue
+				}
+				sub = sub.Within(g)
+				nextPath := append(slices.Clone(path), id)
+				if walk(sub, nextPath, append(slices.Clone(via), sub.Live()), append(slices.Clone(in), gid), redact) {
+					if finished != nil {
+						finished[key] = depth
+					}
+				} else {
+					complete = false
+				}
 				continue
 			}
 			model, effort := memberEffortIn(entries, id)
@@ -1786,7 +1825,9 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 			if i, ok := seen[key]; ok {
 				// asked once, where it was met first; a rule naming this
 				// group still finds it here (#2361)
-				out[i].Also = append(out[i].Also, mem)
+				if catalogGroups == nil || out[i].ID != mem.ID && !slices.ContainsFunc(out[i].Also, func(other Member) bool { return other.ID == mem.ID }) {
+					out[i].Also = append(out[i].Also, mem)
+				}
 				continue
 			}
 			if off(p.ID, m) {
@@ -1795,6 +1836,7 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 			seen[key] = len(out)
 			out = append(out, mem)
 		}
+		return complete
 	}
 	walk(g, nil, nil, []string{g.ID}, "")
 	if len(out) == 0 {
@@ -2030,6 +2072,13 @@ func groupSharedKimi(e *Entry, ms []Member, entries []Entry, find entryOf) {
 func buildGroupEntries(entries []Entry) []Entry {
 	var out []Entry
 	all := groupsIn(entries)
+	catalogGroups := make(map[string]*Group, len(all))
+	for index := range all {
+		group := &all[index]
+		if !group.Hidden && catalogGroups[group.ID] == nil {
+			catalogGroups[group.ID] = group
+		}
+	}
 	find := entriesBy(entries)
 	off := disabledNow()
 	var makers []string
@@ -2061,7 +2110,7 @@ func buildGroupEntries(entries []Entry) []Entry {
 		if g.Hidden || g.Disabled {
 			continue
 		}
-		ms := membersFound(entries, find, all, g, off, nil)
+		ms := walkGroupMembers(entries, find, all, g, off, nil, catalogGroups)
 		if len(ms) == 0 || DecisionGroup(ms) {
 			continue // a decision group answers System One, no agent's conversation
 		}

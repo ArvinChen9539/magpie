@@ -679,7 +679,7 @@ func traceRoutes(mux *http.ServeMux) {
 	// disk — read whichever magpie serves the gateway
 	mux.HandleFunc("GET /api/gateway/history", func(rw http.ResponseWriter, r *http.Request) {
 		day := r.URL.Query().Get("day")
-		days, routes, cut := gateway.History(day)
+		days, routes, cut := gateway.RoutingHistory(day)
 		rememberTitleHistory(day, routes)
 		out := map[string]any{"days": days, "routes": pricedRoutes(routes), "cut": cut}
 		if day == "" {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -149,8 +150,8 @@ func TestDayTalliesCountARateLimitAsOne(t *testing.T) {
 // tallies, as the Routing page's list keys them (RayYanOnline on X); a
 // seat with no plan keeps the two-part key.
 func TestTallyKeyTellsPlansApart(t *testing.T) {
-	seat := func(plan string) Weighed {
-		return Weighed{ID: "codex", Provider: "codex", Kind: "account", Who: "Jd@Example.com", Plan: plan}
+	seat := func(plan string) talliedSeat {
+		return talliedSeat{ID: "codex", Provider: "codex", Kind: "account", Who: "Jd@Example.com", Plan: plan}
 	}
 	if a, b := tallyKey(seat("team")), tallyKey(seat("prolite")); a == b {
 		t.Errorf("a Team seat and a Pro Lite login share the key %s", a)
@@ -160,5 +161,18 @@ func TestTallyKeyTellsPlansApart(t *testing.T) {
 	}
 	if got, want := tallyKey(seat(" Team ")), `["codex","jd@example.com","team"]`; got != want {
 		t.Errorf("a plan: %s, want %s", got, want)
+	}
+}
+
+func TestFoldTalliesReusesLongLinesAndLeavesPartialTail(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "routes.jsonl")
+	line := `{"time":"2026-12-08T01:00:00Z","order":[{"id":"p","name":"relay","model":"m"}],"tries":[{"id":"p","done":true,"status":200,"error":"` + strings.Repeat("a", 2<<20) + `"}]}`
+	complete := line + "\n" + line + "\n"
+	if err := os.WriteFile(path, []byte(complete+line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tallies := map[string]*Tally{}
+	if offset := foldTallies(path, 0, tallies); offset != int64(len(complete)) || tallies["p"] == nil || tallies["p"].OK != 2 {
+		t.Fatalf("offset %d, tally %+v", offset, tallies["p"])
 	}
 }

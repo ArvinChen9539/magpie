@@ -140,8 +140,8 @@ func TestCanceledTellsTheAgentFromMagpiesLimit(t *testing.T) {
 // canceled reads a route its agent canceled as canceled, and one magpie's
 // own limit ended as a failure, so past days count as the live trace does.
 func TestHistoryTellsCanceledRoutes(t *testing.T) {
-	routes := appendRoute(nil, []byte(`{"id":1,"time":"2026-10-27T17:26:24+08:00","agent":"claude-desktop","model":"copilot/claude-opus-5.5","provider":"copilot","order":[],"tries":[],"done":true,"status":499,"error":"the agent canceled the request","ms":27000}`))
-	routes = appendRoute(routes, []byte(`{"id":2,"time":"2026-10-27T17:30:00+08:00","agent":"claude-desktop","model":"copilot/claude-opus-5.5","provider":"copilot","order":[],"tries":[],"done":true,"status":499,"error":"magpie stopped waiting: its search had no answer in 2m0s","ms":120000}`))
+	routes := appendRoute(nil, []byte(`{"id":1,"time":"2026-10-27T17:26:24+08:00","agent":"claude-desktop","model":"copilot/claude-opus-5.5","provider":"copilot","order":[],"tries":[],"done":true,"status":499,"error":"the agent canceled the request","ms":27000}`), false)
+	routes = appendRoute(routes, []byte(`{"id":2,"time":"2026-10-27T17:30:00+08:00","agent":"claude-desktop","model":"copilot/claude-opus-5.5","provider":"copilot","order":[],"tries":[],"done":true,"status":499,"error":"magpie stopped waiting: its search had no answer in 2m0s","ms":120000}`), false)
 	if len(routes) != 2 || !routes[0].Canceled || routes[1].Canceled {
 		var said []bool
 		for _, r := range routes {

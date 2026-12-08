@@ -32,9 +32,10 @@ import (
 )
 
 const (
-	historyDays  = 30
-	historyBytes = 200 << 20
-	historyMax   = 2000 // the routes of one day served at most: its latest
+	historyDays      = 30
+	historyBytes     = 200 << 20
+	historyMax       = 2000 // the routes of one day served at most: its latest
+	historyViewBytes = 32 << 20
 )
 
 // A day written plain was bounded by nothing: one reached 7.25 GB, and
@@ -433,9 +434,34 @@ type HistoryDay struct {
 // History is the days kept, newest first, and the routes of day, oldest
 // first — its latest historyMax, and whether there were more.
 func History(day string) (days []HistoryDay, routes []Route, cut bool) {
+	return historyView(day, 0, false)
+}
+
+func HistoryFacts(day string) ([]HistoryDay, []Route, bool) {
+	return historyView(day, 0, true)
+}
+
+func RoutingHistory(day string) ([]HistoryDay, []Route, bool) {
+	return historyView(day, historyViewBytes, false)
+}
+
+func historyView(day string, byteLimit int, factsOnly bool) (days []HistoryDay, routes []Route, cut bool) {
 	history.mu.Lock()
 	defer history.mu.Unlock()
 	routes = []Route{}
+	var latest historyLines
+	collect := func(line []byte) bool {
+		if line == nil {
+			cut = true
+			return true
+		}
+		if byteLimit == 0 {
+			routes = appendRoute(routes, line, factsOnly)
+		} else {
+			latest.add(line, byteLimit)
+		}
+		return true
+	}
 	if history.counts == nil {
 		history.counts = map[string]counted{}
 	}
@@ -455,10 +481,7 @@ func History(day string) (days []HistoryDay, routes []Route, cut bool) {
 				if k := len(c.starts) - historyMax - historySlack; k > 0 {
 					from = c.starts[k]
 				}
-				readDayFrom(d.path, from, func(line []byte) bool {
-					routes = appendRoute(routes, line)
-					return true
-				})
+				readDayFrom(d.path, from, collect)
 			}
 		} else if d.day == day || !ok || c.size != d.size {
 			if d.day == day && (!ok || c.size != d.size) {
@@ -476,7 +499,7 @@ func History(day string) (days []HistoryDay, routes []Route, cut bool) {
 			}
 			readDay(d.path, func(line []byte) bool {
 				if n++; d.day == day && n > skip {
-					routes = appendRoute(routes, line)
+					collect(line)
 				}
 				return true
 			})
@@ -494,11 +517,66 @@ func History(day string) (days []HistoryDay, routes []Route, cut bool) {
 			}
 		}
 	}
-	sort.SliceStable(routes, func(i, j int) bool { return routes[i].Time.Before(routes[j].Time) })
-	if len(routes) > historyMax {
-		routes = routes[len(routes)-historyMax:]
+	if byteLimit > 0 {
+		for _, row := range latest.rows {
+			routes = appendRoute(routes, row.line, false)
+		}
+		cut = cut || latest.cut
+	} else {
+		sort.SliceStable(routes, func(i, j int) bool { return routes[i].Time.Before(routes[j].Time) })
+		if len(routes) > historyMax {
+			routes = routes[len(routes)-historyMax:]
+		}
 	}
 	return days, routes, cut || total > historyMax
+}
+
+type historyLine struct {
+	Time time.Time `json:"time"`
+	line []byte
+}
+
+type historyLines struct {
+	rows      []historyLine
+	bytes     int
+	cut       bool
+	oldestCut time.Time
+	timedCut  bool
+}
+
+func (h *historyLines) add(line []byte, limit int) {
+	var row historyLine
+	if len(line) > limit {
+		h.cut = true
+		return
+	}
+	if json.Unmarshal(line, &row) != nil {
+		return
+	}
+	if h.timedCut && row.Time.Before(h.oldestCut) {
+		return
+	}
+	index := sort.Search(len(h.rows), func(index int) bool { return row.Time.Before(h.rows[index].Time) })
+	var reuse []byte
+	for len(h.rows) >= historyMax || h.bytes+len(line) > limit {
+		h.cut = true
+		if index == 0 {
+			h.oldestCut, h.timedCut = row.Time, true
+			return
+		}
+		h.oldestCut, h.timedCut = h.rows[0].Time, true
+		oldest := h.rows[0].line
+		h.bytes -= len(oldest)
+		if cap(oldest) >= len(line) && cap(oldest) <= len(line)*2 {
+			reuse = oldest[:0]
+		}
+		h.rows[0] = historyLine{}
+		h.rows = h.rows[1:]
+		index--
+	}
+	row.line = append(reuse, line...)
+	h.rows = slices.Insert(h.rows, index, row)
+	h.bytes += len(line)
 }
 
 // historySlack: the lines read past a day's latest historyMax, for a
@@ -508,10 +586,23 @@ const historySlack = 200
 // historyParsed counts the routes History has parsed, for the tests.
 var historyParsed atomic.Int64
 
-func appendRoute(routes []Route, line []byte) []Route {
+type ignoredHistoryField struct{}
+
+func (*ignoredHistoryField) UnmarshalJSON([]byte) error { return nil }
+
+func appendRoute(routes []Route, line []byte, factsOnly bool) []Route {
 	historyParsed.Add(1)
 	var r Route
-	if json.Unmarshal(line, &r) != nil {
+	var target any = &r
+	if factsOnly {
+		target = &struct {
+			*Route
+			Order ignoredHistoryField `json:"order"`
+			Left  ignoredHistoryField `json:"left"`
+			Tries ignoredHistoryField `json:"tries"`
+		}{Route: &r}
+	}
+	if json.Unmarshal(line, target) != nil {
 		return routes
 	}
 	r.routedAgain()
@@ -544,18 +635,19 @@ func tally(d dayFile, c counted) counted {
 	tail := false
 	for {
 		k, err := f.Read(buf)
-		for i, b := range buf[:k] {
-			switch b {
-			case '\n':
-				if full {
-					c.starts = append(c.starts, start)
-				}
-				start, full = at+int64(i)+1, false
-				c.off = start
-			case ' ', '\t', '\r':
-			default:
-				full = true
+		chunk := buf[:k]
+		for len(chunk) != 0 {
+			end := bytes.IndexByte(chunk, '\n')
+			if end < 0 {
+				full = full || len(bytes.Trim(chunk, " \t\r")) != 0
+				break
 			}
+			if full || len(bytes.Trim(chunk[:end], " \t\r")) != 0 {
+				c.starts = append(c.starts, start)
+			}
+			chunk = chunk[end+1:]
+			start, full = at+int64(k-len(chunk)), false
+			c.off = start
 		}
 		at += int64(k)
 		if err != nil {
@@ -627,14 +719,37 @@ func readDayFrom(path string, off int64, f func([]byte) bool) {
 		defer z.Close()
 		r = z
 	}
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64<<10), 16<<20)
-	for sc.Scan() {
-		if line := bytes.TrimSpace(sc.Bytes()); len(line) > 0 {
-			if !f(line) {
+	const lineLimit = 16 << 20
+	br := bufio.NewReaderSize(r, 256<<10)
+	var longLine []byte
+	tooLong := false
+	for {
+		line, err := br.ReadSlice('\n')
+		if len(longLine)+len(line) >= lineLimit {
+			tooLong = true
+		}
+		if err == bufio.ErrBufferFull {
+			if !tooLong {
+				longLine = append(longLine, line...)
+			}
+			continue
+		}
+		if tooLong {
+			if !f(nil) {
+				return
+			}
+		} else {
+			if len(longLine) != 0 {
+				line = append(longLine, line...)
+			}
+			if line = bytes.TrimSpace(line); len(line) > 0 && !f(line) {
 				return
 			}
 		}
+		if err != nil {
+			return
+		}
+		tooLong, longLine = false, longLine[:0]
 	}
 }
 
@@ -674,16 +789,44 @@ type Tally struct {
 // tallied is the part of a kept route the tallies read: json.Unmarshal
 // leaves the rest of the line alone.
 type tallied struct {
-	Time  time.Time `json:"time"`
-	Order []Weighed `json:"order"`
-	Tries []Try     `json:"tries"`
+	Time  time.Time     `json:"time"`
+	Order []talliedSeat `json:"order"`
+	Tries []talliedTry  `json:"tries"`
+}
+
+type talliedSeat struct {
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+	Name     string `json:"name"`
+	Icon     string `json:"icon"`
+	Preset   string `json:"preset"`
+	Who      string `json:"who"`
+	User     string `json:"user"`
+	Kind     string `json:"kind"`
+	Agent    string `json:"agent"`
+	Plan     string `json:"plan"`
+	Model    string `json:"model"`
+	Routing  string `json:"routing"`
+	Rank     int    `json:"rank"`
+	Rest     *Rest  `json:"rest"`
+}
+
+type talliedTry struct {
+	ID     string    `json:"id"`
+	Model  string    `json:"model"`
+	Start  time.Time `json:"start"`
+	Done   bool      `json:"done"`
+	Status int       `json:"status"`
+	Millis int64     `json:"ms"`
+	Fail   string    `json:"fail"`
+	Rest   *Rest     `json:"rest"`
 }
 
 // tallyKey is what the page groups an account by: its provider, its user
 // and its plan (two seats of one email on different plans are two
 // accounts, not one), however it is weighed into a request (its sign-in may move); a
 // key or a provider by its own id.
-func tallyKey(w Weighed) string {
+func tallyKey(w talliedSeat) string {
 	if w.Kind == "account" && w.Who != "" {
 		k := []string{w.Provider, strings.ToLower(strings.TrimSpace(w.Who))}
 		if plan := strings.ToLower(strings.TrimSpace(w.Plan)); plan != "" {
@@ -735,7 +878,13 @@ func DayTallies() map[string]Tally {
 			if off == d.size {
 				continue
 			}
-			readDay(d.path, func(line []byte) bool { foldTally(history.tallies, line); return true })
+			var row tallied
+			readDay(d.path, func(line []byte) bool {
+				if line != nil {
+					row.fold(history.tallies, line)
+				}
+				return true
+			})
 			history.talliedOff[d.path] = d.size
 			continue
 		}
@@ -765,15 +914,26 @@ func foldTallies(path string, off int64, tallies map[string]*Tally) int64 {
 		return off
 	}
 	br := bufio.NewReaderSize(f, 256<<10)
+	var longLine []byte
+	var row tallied
 	for {
-		line, err := br.ReadBytes('\n')
+		line, err := br.ReadSlice('\n')
+		if err == bufio.ErrBufferFull {
+			longLine = append(longLine, line...)
+			continue
+		}
 		if err != nil { // no newline yet: not a whole line
 			return off
 		}
+		if len(longLine) != 0 {
+			longLine = append(longLine, line...)
+			line = longLine
+		}
 		off += int64(len(line))
 		if line = bytes.TrimSpace(line); len(line) > 0 {
-			foldTally(tallies, line)
+			row.fold(tallies, line)
 		}
+		longLine = longLine[:0]
 	}
 }
 
@@ -784,9 +944,17 @@ var tallyLines atomic.Int64
 // is done, so a day's lines are nearly, not quite, in time order: which
 // rest and which name are the latest is told by their times.
 func foldTally(tallies map[string]*Tally, line []byte) {
+	var row tallied
+	row.fold(tallies, line)
+}
+
+func (r *tallied) fold(tallies map[string]*Tally, line []byte) {
 	tallyLines.Add(1)
-	var r tallied
-	if json.Unmarshal(line, &r) != nil {
+	order, tries := r.Order[:cap(r.Order)], r.Tries[:cap(r.Tries)]
+	clear(order)
+	clear(tries)
+	*r = tallied{Order: order[:0], Tries: tries[:0]}
+	if json.Unmarshal(line, r) != nil {
 		return
 	}
 	ms := r.Time.UnixMilli()

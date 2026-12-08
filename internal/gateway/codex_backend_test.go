@@ -1529,7 +1529,7 @@ func TestCodexOwnSignInSeatNamesItsAccount(t *testing.T) {
 		t.Fatalf("another account's token named as the sign-in's: %+v", w)
 	}
 	// the day's tallies carry it, for a page opened after the request
-	line, _ := json.Marshal(tallied{Time: time.Now(), Order: []Weighed{w, {ID: "codex", Provider: "openai", Who: "Codex's own sign-in", User: "me@example.com", Kind: "account", Agent: "codex"}},
+	line, _ := json.Marshal(Route{Time: time.Now(), Order: []Weighed{w, {ID: "codex", Provider: "openai", Who: "Codex's own sign-in", User: "me@example.com", Kind: "account", Agent: "codex"}},
 		Tries: []Try{{ID: "codex", Done: true, Status: 200, Start: time.Now()}}})
 	tallies := map[string]*Tally{}
 	foldTally(tallies, line)

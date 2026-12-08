@@ -944,7 +944,7 @@ func daysRecsLocked(r *http.Request, list []string) (out []ctxRec, stamp string)
 			if readingDay != nil {
 				readingDay(day)
 			}
-			_, rs, _ := gateway.History(day)
+			_, rs, _ := gateway.HistoryFacts(day)
 			d = ctxDay{key: st, recs: keepLatest(rs)}
 			ctxKept.days[day] = d
 		}

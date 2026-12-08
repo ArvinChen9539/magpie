@@ -187,11 +187,12 @@ func matchesIn(entries []Entry, g Group) []string {
 	}
 	var out []string
 	for _, e := range entries {
-		if named[e.ID] || slices.Contains(out, e.ID) {
+		if named[e.ID] {
 			continue
 		}
 		if slices.ContainsFunc(res, func(r rule) bool { return r.takes(e) }) {
 			out = append(out, e.ID)
+			named[e.ID] = true
 		}
 	}
 	return out

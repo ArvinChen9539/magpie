@@ -711,6 +711,21 @@ rule. This changes the trace, not the candidates' routing order.
 `TestTraceSharedGroupKeepsItsNestedRulePath` and
 `TestRuleNamingARotateGroupKeepsItsTurns` hold these boundaries.
 
+### Large routing histories and catalogs
+
+The live Routing view folds the day's log into account and key tallies using
+only the fields those counts need. It reuses the line and decoder buffers and
+keeps its offset at the last complete line. The past-day list selects the
+latest 2,000 records within a 32 MiB budget of encoded records before decoding
+their full traces. It reports when the list is cut and keeps the day's count
+and the files on disk. A row over the existing 16 MiB read limit does not hide
+later rows. Context and Smart create replay read their prompt, usage and rule
+facts without decoding the candidate and attempt lists.
+
+The Agent catalog expands a shared subgroup once per top-level rule target
+when an earlier expansion covered all its descendants at that depth. Actual
+request routing still expands its alternate paths.
+
 ## Constraints and failure behavior
 
 - A request `serve` answers itself before routing it (`turnedAway`: an unknown or switched-off model, a paused key, an account outside a key's accounts, every account held at its usage cap, a sealed subagent task and the rest) gets a finished row on the Routing page with its status and reason (`turnedAwayRoute` in [`turned_away_route.go`](../../internal/gateway/turned_away_route.go)) beside its usage row. Before, it had the usage row only. A Codex compaction held at the cap set in magpie answered "You've hit your usage limit" every turn, and the Routing page showed nothing (canlee886 on X; `TestTurnedAwayRequestHasARoute`, `TestCodexPathCappedLeavingModelCompactsLocally`).

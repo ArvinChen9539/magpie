@@ -6,6 +6,34 @@ import (
 	"testing"
 )
 
+func TestCatalogPrunesRepeatedGroupPathWithoutLosingRuleTargets(t *testing.T) {
+	vendor := &Provider{ID: "relay", Models: []string{"chat"}}
+	entries := []Entry{{ID: "relay/chat", Model: "chat", Provider: vendor}}
+	groups := []Group{
+		{ID: "leaf", Members: []string{"relay/chat"}},
+		{ID: "left", Members: []string{"group/leaf"}, Levels: []string{"low"}},
+		{ID: "right", Members: []string{"group/leaf"}, Levels: []string{"high"}},
+		{ID: "diamond", Members: []string{"group/left", "group/right"}},
+	}
+	root := Group{ID: "root", Members: []string{"group/diamond", "group/leaf"}}
+	lookup := make(map[string]*Group, len(groups))
+	for index := range groups {
+		lookup[groups[index].ID] = &groups[index]
+	}
+	active := func(string, string) bool { return false }
+	find := entriesBy(entries)
+	got := walkGroupMembers(entries, find, groups, root, active, nil, lookup)
+	if len(got) != 1 || len(got[0].Also) != 1 || got[0].Also[0].ID != "group/leaf" {
+		t.Fatalf("catalog lost a rule target or retained duplicate paths: %+v", got)
+	}
+	if !slices.Equal(got[0].Path, []string{"group/diamond", "group/left", "group/leaf", "relay/chat"}) || !slices.Equal(got[0].Via[1].Levels, []string{"low"}) {
+		t.Fatalf("first path changed: %+v", got[0])
+	}
+	if routed := membersFound(entries, find, groups, root, active, nil); len(routed) != 1 || len(routed[0].Also) != 2 {
+		t.Fatalf("request routing lost an alternate path: %+v", routed)
+	}
+}
+
 // Vendors spell the same model differently; a group magpie finds joins
 // them all.
 func TestAutoGroupsSameModel(t *testing.T) {
