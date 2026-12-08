@@ -1,9 +1,12 @@
 package gateway
 
 import (
+	"os"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // collectStream is a streamed reply as the collector takes it: n deltas
@@ -57,6 +60,15 @@ func TestCollectorKeepsEveryDelta(t *testing.T) {
 // reply so far every time, about 57 KB a delta on a 4000-delta reply (a
 // Chat upstream to an Anthropic client copied 229 MB to stream 88 KB).
 func TestCollectorTextLinear(t *testing.T) {
+	const child = "MAGPIE_TEST_COLLECTOR_TEXT_LINEAR"
+	if os.Getenv(child) != "1" {
+		cmd := proc.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCollectorTextLinear$")
+		cmd.Env = append(os.Environ(), child+"=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("collector allocation check: %v\n%s", err, out)
+		}
+		return
+	}
 	const n = 4000
 	var ms runtime.MemStats
 	runtime.GC()
