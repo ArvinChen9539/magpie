@@ -17,6 +17,12 @@ Pi's extensions and packages.
 
 ## Responsibilities and sources of truth
 
+Codex's top-level `notify` stays local when agents' own settings are included
+in [sync or backup](sync-backup.md). Codex Desktop can rewrite it to name a
+local executable. [`CollectAgentFiles` and `PutAgentFiles`](../../internal/library/agent_files.go)
+both skip the key, so receiving an older bundle preserves the local value
+(#9371).
+
 | Part | Responsibility | Source |
 | --- | --- | --- |
 | library.json | `Library` holds the instruction sets, the MCP servers, the skills, the projects, skill groups and copy settings. `Applied` records what magpie last wrote into each agent, so it only ever takes away its own. The instruction texts and skill folders live under `Dir` (`library/` in magpie's config folder). A project's `claudePlugins` and `pi` are read in another build's shapes too (`Project.UnmarshalJSON`; jinpwng, #7282): a map of plugin id to on (true in the list, false left out, as magpie turns on only) and a map of Pi source to its agents (some: "on", none: "off") or to a boolean. A read changes nothing; the first write keeps the bytes it had as `library.json.before-reshape` (`reshapedCopy`; one that can't be made stops the write), then writes magpie's shape. Any other shape still fails the read, and nothing is written over it (`TestProjectReadsOtherShapes`). An older build's `pi` keyed by category (`{"package": [...], "extension": [...]}` with `piOff`, `readPiCategories`) is read as its sources: each package source on, or off when `piOff` names it, and an entry already in the project's `.pi/settings.json` is adopted as written (`piFromOld`, a `PiRec` with `Orig`), so its own line stays and only an on/off change rewrites it. A category magpie has no place for (an `extension`'s file) is kept as `PiNotCarried`, shown in the project's Pi packages as Not carried and in `magpie library project pi`, and written nowhere. v0.1.4702 read that shape as Pi sources named "package" and "extension" and wrote those literals into the project's and its worktrees' `.pi/settings.json`; a load with such literals takes them back out (`dropPiStrays`, `piStrays` forces the resync) and reads the real sources again from `library.json.before-reshape` when it has them (`strayPiBack`; `TestProjectReadsPiByCategory`, `TestProjectPiStraysTakenOut`). Not carried: r11's own claudeWritten and explicit-false ownership records. | [`library.go`](../../internal/library/library.go), [`project_shapes.go`](../../internal/library/project_shapes.go) |

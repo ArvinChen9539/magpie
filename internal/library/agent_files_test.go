@@ -265,6 +265,32 @@ func TestPutAgentFilesNoAgentNoFile(t *testing.T) {
 	}
 }
 
+func TestAgentFilesKeepCodexNotifyLocal(t *testing.T) {
+	source := sandbox(t)
+	write(t, filepath.Join(source, ".codex", "config.toml"), `notify = ["/fixture/source-notifier", "turn-ended"]
+approval_policy = "on-request"
+`)
+	files := CollectAgentFiles()
+	if got := agentValue(files, "codex", "notify"); got != "" {
+		t.Errorf("collected the source's Codex notify: %s", got)
+	}
+	destination := sandbox(t)
+	path := filepath.Join(destination, ".codex", "config.toml")
+	const localNotify = `notify = ['C:\fixture\destination-notifier.exe', 'turn-ended']`
+	write(t, path, localNotify+"\n")
+	result, err := PutAgentFiles([]AgentFile{{Agent: "codex", Keys: []AgentKey{
+		{Path: []string{"notify"}, Value: json.RawMessage(`["/fixture/source-notifier","turn-ended"]`)},
+		{Path: []string{"approval_policy"}, Value: json.RawMessage(`"on-request"`)},
+	}}})
+	if err != nil || len(result.Problems) != 0 || !slices.Equal(result.Written, []string{"codex"}) {
+		t.Fatalf("put settings: %+v (%v)", result, err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(got), localNotify) || !strings.Contains(string(got), `approval_policy = "on-request"`) {
+		t.Fatalf("receiving Codex config: %s (%v)", got, err)
+	}
+}
+
 // A key that reached the bundle some other way, one of magpie's or a
 // secret's, is still not put in.
 func TestPutAgentFilesChecksAgain(t *testing.T) {

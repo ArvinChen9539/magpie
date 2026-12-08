@@ -125,7 +125,7 @@ var agentFileSpecs = func() []agentFile {
 					"openai_base_url", "chatgpt_base_url", "oss_provider", "forced_login_method",
 					"forced_chatgpt_workspace_id", "cli_auth_credentials_store", "mcp_oauth_credentials_store",
 					"profile", "profiles", "projects", "mcp_servers", "shell_environment_policy",
-					"hooks", "skills", "plugins", "marketplaces",
+					"hooks", "skills", "plugins", "marketplaces", "notify",
 					"agents.default_subagent_model", "agents.default_subagent_reasoning_effort",
 					"memories", "desktop", "features.async_compaction", "features."+codexStatusFeature,
 					"tui.status_line_provider",
