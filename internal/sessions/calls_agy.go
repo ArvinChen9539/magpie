@@ -99,10 +99,27 @@ func t3AgyDirsIn(base string) []string {
 // to Cindy, and only while Cindy's sessions are read too: what is in them
 // is Cindy's (cindyRan).
 func agySessionDirs() []string {
+	home, _ := os.UserHomeDir()
+	dirs := append([]string{AgyDir()}, orcaAgyDirs(home)...)
 	if !Reads("cindy") {
-		return []string{AgyDir()}
+		return dirs
 	}
-	return append([]string{AgyDir()}, cindyAgyDirs()...)
+	return append(dirs, cindyAgyDirs()...)
+}
+
+func orcaAgyDirs(home string) []string {
+	if home == "" {
+		return nil
+	}
+	root := filepath.Join(home, "Library", "Application Support", "orca", "agy-sessions")
+	entries, _ := os.ReadDir(root)
+	var dirs []string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			dirs = append(dirs, filepath.Join(root, entry.Name()))
+		}
+	}
+	return dirs
 }
 
 // agyDataDirs are the folders agy keeps conversations in on this computer:

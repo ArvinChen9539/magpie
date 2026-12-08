@@ -609,6 +609,11 @@ Implementation: [`internal/usage/gateway_sessions.go`](../../internal/usage/gate
 
 ## Which agents' sessions magpie reads
 
+The Antigravity CLI reader includes Orca's per-chat data folders under
+`~/Library/Application Support/orca/agy-sessions`. It reads them under the
+existing Antigravity CLI session setting, with conversation IDs scoped to
+their data folder and without offering a standalone agy resume command.
+
 An agent's own session files are read only when the user allows that
 agent (RustCats on X: a new install showed every agent's history before
 anyone agreed). `sessions.Reads(agent)` in

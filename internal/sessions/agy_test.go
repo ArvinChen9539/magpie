@@ -42,6 +42,20 @@ func agyResume(cwd, run string) string {
 	return "cd '" + cwd + "' && " + run
 }
 
+func TestOrcaAgySessionsAndCalls(t *testing.T) {
+	claude, _ := setup(t)
+	userDir := filepath.Join(filepath.Dir(claude), "home")
+	dir := filepath.Join(userDir, "Library", "Application Support", "orca", "agy-sessions", "chat-fixture")
+	copyTree(t, "testdata/agy-sessions", dir)
+	Reset()
+	if got := count(List(0), "agy"); got != 3 {
+		t.Errorf("Orca sessions = %d, want 3", got)
+	}
+	if got := len(agyCallFiles()); got == 0 {
+		t.Error("Orca call files were not found")
+	}
+}
+
 // RickyWei (Discord): agy's conversations were on no Sessions page.
 func TestAgySessions(t *testing.T) {
 	inZone(t, 0)
