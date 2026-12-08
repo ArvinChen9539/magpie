@@ -33,7 +33,7 @@ function server(lang, ctl) {
     if (url.pathname === "/api/update") return json({ state: "ready", current: "0.1.400", latest: "0.1.402", notes: "- Two: the pill asks first", url: "https://example.test/v0.1.402" });
     if (url.pathname === "/api/update/notes") {
       ctl.asked.push(url.searchParams.get("lang"));
-      await new Promise((r) => setTimeout(r, 200));
+      await ctl.notesReply?.promise;
       // #910: the feed asked again names a release out since the download
       // a line two releases both carry is said once, at the newest
       if (ctl.newer) return json({ latest: "0.1.403", releases: [{ version: "0.1.403", notes: "- Three: out since\n- One: a fix" }, { version: "0.1.402", notes: "- Two: the pill asks first" }, { version: "0.1.401", notes: "- One: a fix" }], ...(ctl.total ? { total: ctl.total } : {}) });
@@ -67,6 +67,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
       const w = words[lang], ctl = { installs: [], asked: [] }, errors = [];
+      ctl.notesReply = Promise.withResolvers();
       const page = await (await browser.newContext({ viewport: { width: 1000, height: 640 }, reducedMotion: "reduce" })).newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
@@ -89,10 +90,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // the pill: busy while the notes are asked for, then the sheet, not a
       // restart, with every release at once
-      await pill.click();
       const ask = page.locator("#modal .update-ask");
-      assert.equal(await pill.evaluate((e) => e.classList.contains("busy")), true, "the pill is busy while the notes come");
-      assert.equal(await ask.count(), 0, "no sheet before the whole list is in");
+      try {
+        const requested = page.waitForRequest((req) => new URL(req.url()).pathname === "/api/update/notes");
+        await Promise.all([requested, pill.click()]);
+        assert.equal(await pill.evaluate((e) => e.classList.contains("busy")), true, "the pill is busy while the notes come");
+        assert.equal(await ask.count(), 0, "no sheet before the whole list is in");
+      } finally {
+        ctl.notesReply.resolve();
+      }
       await ask.waitFor();
       assert.deepEqual(await page.evaluate(() => window.sheets), [2], "the sheet opens with the whole list, never the update's own notes first");
       assert.equal(await pill.evaluate((e) => e.classList.contains("busy")), false);
@@ -122,9 +128,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await scrolls(page), before, "no click moves the page");
 
       // Settings › About's Restart to update asks the same
-      await page.goto("http://magpie.test/?view=settings&tab=about");
-      const row = page.locator("#about .row.pref", { has: page.locator(".name", { hasText: w.version }) }).first();
-      await row.locator("button", { hasText: w.restart }).click();
+      await page.goto("http://magpie.test/?view=settings");
+      await page.locator("#setTab-about").click();
+      const row = page.locator("#about .row.pref", { has: page.getByText(w.version, { exact: true }) });
+      await row.getByRole("button", { name: w.restart, exact: true }).click();
       await ask.waitFor();
       await page.waitForFunction(lines, 2);
       assert.equal(ctl.installs.length, 1, "the row's click asks first");
