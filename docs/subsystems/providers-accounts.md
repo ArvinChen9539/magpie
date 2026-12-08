@@ -770,6 +770,8 @@ Model settings "Listed as" box beside Same as, `magpie model id
 <provider/model> <id>` (`--reset` takes it back, `magpie model ids` lists
 them), settings' `ModelIDs` (`"<pid>/<id>": "<own id>"`,
 `provider.SetModelID`, [`localid.go`](../../internal/provider/localid.go)).
+Renaming a model also follows exact references in job picks, disabled-model
+lists, agent context overrides, the memory reader and held automatic picks.
 Same as only lends specs and joins found groups; this id is what magpie
 lists, picks, groups, finds groups by (`auto/<id>` with every other
 provider serving it), limits gateway keys to and records usage under,

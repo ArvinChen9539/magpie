@@ -185,6 +185,10 @@ func TestModelIDMovesTheUsersRefs(t *testing.T) {
 	s.HiddenModels = map[string][]string{"codex": {"relay-a/deepseek-v4.1-flash-1017"}}
 	s.ModelOutputs = map[string]int{"relay-a/deepseek-v4.1-flash-1017": 8000}
 	s.ModelNames = map[string]string{"relay-a/deepseek-v4.1-flash-1017": "old", "relay-a/deepseek-v4.1-flash": "Mine"}
+	s.Vision = "relay-a/deepseek-v4.1-flash-1017"
+	s.SearcherThen = []string{"relay-a", "magpie/relay-a/deepseek-v4.1-flash-1017"}
+	s.DisabledModels = []string{"relay-a/deepseek-v4.1-flash-1017", "relay-b/deepseek-v4.1-flash-1017"}
+	s.AgentContexts = map[string]map[string]int{"codex": {"relay-a/deepseek-v4.1-flash-1017": 42000}}
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
@@ -219,6 +223,11 @@ func TestModelIDMovesTheUsersRefs(t *testing.T) {
 		t.Errorf("group %v %v", g.Members, ok)
 	}
 	s = settings.Load()
+	if s.Vision != "relay-a/deepseek-v4.1-flash" || !slices.Equal(s.SearcherThen, []string{"relay-a", "magpie/relay-a/deepseek-v4.1-flash"}) ||
+		!slices.Equal(s.DisabledModels, []string{"relay-a/deepseek-v4.1-flash", "relay-b/deepseek-v4.1-flash-1017"}) ||
+		s.AgentContexts["codex"]["relay-a/deepseek-v4.1-flash"] != 42000 {
+		t.Errorf("job picks, disabled models or agent contexts kept an old model reference")
+	}
 	if got := s.HiddenModels["codex"]; !slices.Equal(got, []string{"relay-a/deepseek-v4.1-flash"}) {
 		t.Errorf("hidden %v", got)
 	}

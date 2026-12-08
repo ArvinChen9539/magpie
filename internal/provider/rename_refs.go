@@ -22,6 +22,19 @@ import (
 // (HealRenamed).
 
 var renameHooks []func(from, to string) error
+var modelRenameHooks []func(move func(string) string) error
+
+func OnModelRename(hook func(move func(string) string) error) {
+	modelRenameHooks = append(modelRenameHooks, hook)
+}
+
+func modelRenamedElsewhere(move func(string) string) error {
+	var errs []error
+	for _, hook := range modelRenameHooks {
+		errs = append(errs, hook(move))
+	}
+	return errors.Join(errs...)
+}
 
 // OnRename has f told each provider id that becomes another: on a rename,
 // a fold, and at start for every id a provider had (HealRenamed). For the
@@ -95,14 +108,53 @@ func moveKeys[V any](m map[string]V, move func(string) string) bool {
 	return moved
 }
 
+func moveExactModel(from, to string) func(string) string {
+	return func(ref string) string {
+		if ref == from {
+			return to
+		}
+		if ref == "magpie/"+from {
+			return "magpie/" + to
+		}
+		return ref
+	}
+}
+
+func moveModelSettingsRefs(s *settings.Settings, model, search func(string) string) bool {
+	changed := false
+	for _, picked := range []*string{
+		&s.Vision, &s.Translate, &s.ImageGen, &s.VideoGen, &s.SpeechToText, &s.TextToSpeech, &s.RedactRouteTo,
+		&s.CodexTitles, &s.CodexDescriptions, &s.CodexPredictions, &s.CodexSuggestions,
+		&s.CodexAutoReview, &s.CodexSubagentModel, &s.CodexCompactModel,
+		&s.AgySubagentModel, &s.DesktopSubagentModel, &s.DshCompactModel, &s.GroupDraft,
+	} {
+		if next := model(*picked); next != *picked {
+			*picked, changed = next, true
+		}
+	}
+	if next := search(s.Searcher); next != s.Searcher {
+		s.Searcher, changed = next, true
+	}
+	if next, moved := MoveList(s.SearcherThen, search); moved {
+		s.SearcherThen, changed = next, true
+	}
+	if next, moved := MoveList(s.DisabledModels, model); moved {
+		s.DisabledModels, changed = next, true
+	}
+	for _, contexts := range s.AgentContexts {
+		changed = moveKeys(contexts, model) || changed
+	}
+	return changed
+}
+
 // moveProviderRefs gives every setting that names from by its id, outside
 // the per-model maps (RenamePerModel) and the pickers' lists
 // (renameModelPrefs), to instead, and says whether one moved.
 func moveProviderRefs(s *settings.Settings, from, to string) bool {
-	changed := false
 	ref := func(bare bool) func(string) string {
 		return func(x string) string { return MovedRef(x, from, to, bare) }
 	}
+	changed := moveModelSettingsRefs(s, ref(false), ref(true))
 	// "<provider>|<account>", "<provider>|<group>", "<provider>|plan"
 	piped := func(x string) string {
 		if id, rest, ok := strings.Cut(x, "|"); ok && strings.EqualFold(id, from) {
@@ -129,22 +181,6 @@ func moveProviderRefs(s *settings.Settings, from, to string) bool {
 			*p, changed = out, true
 		}
 	}
-	// the models picked for a job: a model's id, a group's never moves
-	for _, p := range []*string{
-		&s.Vision, &s.Translate, &s.ImageGen, &s.VideoGen, &s.SpeechToText, &s.TextToSpeech, &s.RedactRouteTo,
-		&s.CodexTitles, &s.CodexDescriptions, &s.CodexPredictions, &s.CodexSuggestions,
-		&s.CodexAutoReview, &s.CodexSubagentModel, &s.CodexCompactModel,
-		&s.AgySubagentModel, &s.DesktopSubagentModel, &s.DshCompactModel,
-		&s.GroupDraft,
-	} {
-		one(p, ref(false))
-	}
-	// a searcher is a provider alone too
-	one(&s.Searcher, ref(true))
-	list(&s.SearcherThen, ref(true))
-	// an exact id or a glob, against "<provider>/<model>" and the bare
-	// model's id: only a provider's prefix is the provider's
-	list(&s.DisabledModels, ref(false))
 	list(&s.TrayUsages, piped)
 	one(&s.TrayUsage, piped)
 	list(&s.UsageCardsHidden, piped)
@@ -153,11 +189,6 @@ func moveProviderRefs(s *settings.Settings, from, to string) bool {
 	list(&s.PanelUsageHidden, exact)
 	if moveKeys(s.TrayWindows, exact) {
 		changed = true
-	}
-	for _, m := range s.AgentContexts {
-		if moveKeys(m, ref(false)) {
-			changed = true
-		}
 	}
 	if moveKeys(s.UsageBound, exact) {
 		changed = true

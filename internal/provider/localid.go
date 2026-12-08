@@ -300,6 +300,8 @@ func setModelID(ref, id string) (string, bool, error) {
 	}
 	s.MoveModel(p.ID+"/"+cur, p.ID+"/"+id)
 	moveModelLists(&s, p.ID+"/"+cur, p.ID+"/"+id)
+	move := moveExactModel(p.ID+"/"+cur, p.ID+"/"+id)
+	moveModelSettingsRefs(&s, move, move)
 	mapEffortDeciders(&s, func(m string) string {
 		if m == p.ID+"/"+cur {
 			return p.ID + "/" + id
@@ -313,6 +315,9 @@ func setModelID(ref, id string) (string, bool, error) {
 		if err := ModelMoved(p.ID+"/"+cur, p.ID+"/"+id); err != nil {
 			return replaced, true, err
 		}
+	}
+	if err := modelRenamedElsewhere(move); err != nil {
+		return replaced, true, err
 	}
 	return replaced, true, nil
 }
