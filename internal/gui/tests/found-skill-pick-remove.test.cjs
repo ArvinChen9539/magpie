@@ -83,9 +83,14 @@ function server(lang, state, posts) {
 // the reader scrolls (not a click) till what they'll press is out from
 // under the bar that stays in view at the list's foot
 const reach = async (page, loc) => {
+  await loc.waitFor({ state: "visible" });
   for (let i = 0; i < 20; i++) {
     const b = await loc.boundingBox();
-    if (b && await loc.evaluate((e, [x, y]) => e.contains(document.elementFromPoint(x, y)), [b.x + b.width / 2, b.y + b.height / 2])) {
+    if (!b) {
+      await loc.waitFor({ state: "visible" });
+      continue;
+    }
+    if (await loc.evaluate((e, [x, y]) => e.contains(document.elementFromPoint(x, y)), [b.x + b.width / 2, b.y + b.height / 2])) {
       // the wheel's scroll has come to rest before the reader clicks
       await page.evaluate(() => new Promise((done) => {
         const at = () => [...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => e.scrollTop).join(" ");
@@ -113,6 +118,7 @@ const press = async (page, loc) => {
   await page.waitForFunction(() => !document.querySelector("#view-library").getAnimations({ subtree: true }).some((a) => a.effect?.getComputedTiming().endTime !== Infinity));
   const b = await loc.boundingBox();
   const sel = String(loc);
+  assert.ok(b, `${sel} lost its layout before the click`);
   const scrolls = () => page.evaluate(() => [...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => (e.id || e.className) + ":" + e.scrollTop).join(" "));
   const top = await scrolls();
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
