@@ -140,6 +140,25 @@ func TestGoogleDecisionsTakesImages(t *testing.T) {
 	}
 }
 
+func TestGoogleSystemOneImageResolution(t *testing.T) {
+	fresh(t)
+	up := &googleDecisionsUp{reply: googleChoiceReply}
+	s := googleKey(t, up)
+	code, out := sendTo(s, "/v1/systemone", `{"model":"google/gemini-decision-1","state":"Inspect the images","questions":{},"images":["https://example.test/plain.png",{"url":"data:image/png;base64,iVBORw0KGgo=","resolution":"low"}]}`)
+	if code != 200 {
+		t.Fatalf("System One: %d %s", code, out)
+	}
+	_, bodies := up.got()
+	if len(bodies) != 1 {
+		t.Fatalf("Google asked %d times", len(bodies))
+	}
+	input, err := json.Marshal(bodies[0]["input"])
+	const want = `[{"text":"Inspect the images","type":"text"},{"type":"image","uri":"https://example.test/plain.png"},{"data":"iVBORw0KGgo=","mime_type":"image/png","resolution":"low","type":"image"}]`
+	if err != nil || string(input) != want {
+		t.Fatalf("input %s (%v)\nwant %s", input, err, want)
+	}
+}
+
 // bunnybit0121 on X (#7788): a Google key's provider with two keys, each
 // given its own list of models (picked from the chat models, which never
 // name gemini-decision-1), answered google/gemini-decision-1 with a 403

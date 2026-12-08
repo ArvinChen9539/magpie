@@ -326,6 +326,11 @@ the remote has none, suppressing the UI's legacy name-based guessing.
 The editor offers one remote address; its System One endpoint is derived
 from that address and has no separate input. Unnamed decisions use their
 model ids for display names and provider labels.
+For per-image Google resolution, an `images` entry can also be
+`{"url":"…","resolution":"low"}`. The adapter accepts `low`, `medium`,
+`high` and `ultra_high`. A string entry uses Google's default resolution.
+If an image entry cannot be translated, the original request is passed to
+Google for validation (`TestGoogleSystemOneImageResolution`, #9365).
 
 A key's provider with a System One URL beside a conversation URL
 (`TakesDecideAPI` in

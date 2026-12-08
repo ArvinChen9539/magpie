@@ -163,8 +163,18 @@ func googleAsk(q map[string]any, body []byte) []byte {
 		}
 		delete(q, field)
 		for _, v := range list {
+			if image, ok := v.(map[string]any); kind == "image" && ok {
+				block, valid := googleImageBlock(image)
+				if !valid {
+					return body
+				}
+				blocks = append(blocks, block)
+				continue
+			}
 			if u, _ := v.(string); u != "" {
 				blocks = append(blocks, googleBlock(kind, u))
+			} else if kind == "image" {
+				return body
 			}
 		}
 	}
@@ -200,6 +210,29 @@ func googleAsk(q map[string]any, body []byte) []byte {
 	}
 	b, _ := json.Marshal(q)
 	return b
+}
+
+func googleImageBlock(image map[string]any) (map[string]any, bool) {
+	url, _ := image["url"].(string)
+	if strings.TrimSpace(url) == "" {
+		return nil, false
+	}
+	for field := range image {
+		if field != "url" && field != "resolution" {
+			return nil, false
+		}
+	}
+	block := googleBlock("image", url)
+	if raw, given := image["resolution"]; given {
+		resolution, _ := raw.(string)
+		switch resolution {
+		case "low", "medium", "high", "ultra_high":
+			block["resolution"] = resolution
+		default:
+			return nil, false
+		}
+	}
+	return block, true
 }
 
 // googleBlock is an image or audio URL of a System One request as a

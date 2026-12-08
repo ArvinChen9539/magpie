@@ -325,3 +325,16 @@ func TestGoogleAudioBlocks(t *testing.T) {
 	empty := `{"model":"gemini-decision-1","state":"listen","questions":{},"audio":[]}`
 	sameJSON(t, "empty", DecideAsk(ViaGoogle, GoogleDecision, []byte(empty)), `{"model":"gemini-decision-1","input":"listen","questions":{}}`)
 }
+
+func TestGoogleImageResolution(t *testing.T) {
+	const ask = `{"model":"gemini-decision-1","state":"look","questions":{},"images":["https://example.com/plain.png",{"url":"data:image/png;base64,abc=","resolution":"low"},{"url":"https://example.com/full.png","resolution":"ultra_high"}]}`
+	sameJSON(t, "images", DecideAsk(ViaGoogle, GoogleDecision, []byte(ask)),
+		`{"model":"gemini-decision-1","input":[{"type":"text","text":"look"},{"type":"image","uri":"https://example.com/plain.png"},{"type":"image","data":"abc=","mime_type":"image/png","resolution":"low"},{"type":"image","uri":"https://example.com/full.png","resolution":"ultra_high"}],"questions":{}}`)
+	for _, invalid := range []string{`{"url":"","resolution":"low"}`, `{"url":"https://example.com/full.png","resolution":"bad"}`, `{"url":"https://example.com/full.png","other":1}`, `""`, `7`, `null`} {
+		const prefix = `{"state":"look","questions":{},"images":[`
+		body := prefix + invalid + `]}`
+		if got := string(DecideAsk(ViaGoogle, GoogleDecision, []byte(body))); got != body {
+			t.Errorf("invalid image entry was silently discarded: %s", got)
+		}
+	}
+}
