@@ -31,7 +31,7 @@ func (p Provider) Via(ctx context.Context) context.Context {
 	if p.InsecureTLS && p.TakesInsecureTLS() {
 		ctx = netproxy.WithUncheckedTLS(ctx, p.UncheckedHosts()...)
 	}
-	if p.HTTP1 && p.TakesHTTP1() {
+	if p.HTTP1 && p.Account == nil && p.TakesHTTP1() {
 		ctx = netproxy.WithHTTP1(ctx, p.UncheckedHosts()...)
 	}
 	if len(p.Resolve) > 0 && p.TakesResolve() {

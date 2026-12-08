@@ -37,6 +37,7 @@ import (
 	"github.com/yetone/magpie/internal/claudecode"
 	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
@@ -239,7 +240,14 @@ func (p Provider) Sign(ctx context.Context, req *http.Request, proto Protocol, b
 	// account's signing, which has the last word on its own
 	passed := p.passClientHeaders(ctx, req.Header)
 	if p.Account != nil && p.Account.sign != nil {
-		return p.Account.sign(ctx, req, body)
+		if err := p.Account.sign(ctx, req, body); err != nil {
+			return err
+		}
+		// Copilot Business can change the request's host during signing.
+		if p.HTTP1 && p.copilotHTTP1() {
+			*req = *req.WithContext(netproxy.WithHTTP1(req.Context(), req.URL.String()))
+		}
+		return nil
 	}
 	// OpenCode's gateway routes nothing that names no session; the user's
 	// own header, below, still has the last word

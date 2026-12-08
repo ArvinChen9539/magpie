@@ -562,8 +562,8 @@ type Provider struct {
 	// HTTP/2 (kepner_53726 on Discord: a company gateway whose HTTP/2
 	// connections broke mid-reply with "tls: bad record MAC" while
 	// HTTP/1.1 to it held). A provider the user added and Remote magpie
-	// take it (TakesHTTP1), for the hosts of their own base URLs
-	// (UncheckedHosts); see Via.
+	// use it at their own base URLs (Via). Copilot uses it at the
+	// account's API endpoint after signing (Sign).
 	HTTP1 bool `json:"http1,omitempty"`
 
 	// ClientCert and ClientKey are the PEM files of a client certificate
@@ -1391,6 +1391,9 @@ func accountSettings(a, pk Provider) Provider {
 	a.SwitchOnly, a.RestartApp, a.AutoSwitch, a.AutoSwitchSet = pk.SwitchOnly, pk.RestartApp, pk.AutoSwitch, pk.AutoSwitchSet
 	a.Sink, a.NoModels, a.BestInFamily, a.FreeOnly = pk.Sink, pk.NoModels, pk.BestInFamily, pk.FreeOnly
 	a.NativeCompaction = pk.NativeCompaction
+	if a.ID == "copilot" {
+		a.HTTP1 = pk.HTTP1
+	}
 	a.PromptAsWritten = pk.PromptAsWritten
 	// a deferred tool a tool search loaded goes where it was loaded, set
 	// with `magpie provider set <id> additional-tools=on` (#2660, #4738)

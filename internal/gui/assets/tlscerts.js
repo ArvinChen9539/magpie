@@ -67,9 +67,7 @@ window.tlsCertRows = function ({ p, pr, draft, at, certTakes, http1Takes, onHTTP
   save((body, own) => { if (!own) for (const f of saves) f(body); if (draft.resolve) body.resolve = draft.resolve; if (draft.addresses) body.addresses = draft.addresses; });
   // The HTTP-version choice is independent of certificate verification.
   if (http1Takes()) {
-    const [tickRow, box] = tick(t("HTTP/1.1 only"), !!draft.http1);
-    box.onchange = () => { draft.http1 = box.checked; };
-    const row = field(t("HTTP version"), tickRow);
+    const row = httpVersionField(draft);
     rows.push(row);
     show(() => { for (const e of row) e.style.display = onHTTPS() ? "" : "none"; });
   }

@@ -4,7 +4,7 @@
 // "tls: bad record MAC"), has an "HTTP version" row under Advanced with
 // "HTTP/1.1 only". Advanced opens by itself when it is set, Save posts it,
 // and Fetch models before a Save asks with it. One at an http:// address,
-// a preset's and a signed-in account have no such row, and a preset's
+// a preset's and other signed-in accounts have no such row, and a preset's
 // Save never sends it. Every language, wide and narrow.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -30,9 +30,11 @@ const codex = {
   proxy: "", takesInsecureTLS: false,
 };
 
-function serve(lang, posts) {
+const copilot = { ...base, id: "copilot", name: "Copilot", anthropic: "https://api.githubcopilot.com", takesHTTP1: true, http1: true, account: { agent: "copilot", agentName: "GitHub Copilot", user: "octocat", plan: "Business", logins: [{ user: "octocat", active: true, on: true }] } };
+
+function serve(lang, posts, name) {
   const providers = {
-    providers: [vllm, kept, plain, openai, codex, remote],
+    providers: [vllm, kept, plain, openai, name === "Copilot" ? copilot : codex, remote],
     presets: [{ id: "openai", name: "OpenAI", kind: "vendor", icon: "openai", chat: "https://api.openai.example/v1", added: true }, { id: "remote-magpie", name: "Remote magpie", kind: "local", icon: "generic", added: true }],
     excluded: [], gateway: { running: true, window: true },
   };
@@ -79,7 +81,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         const posts = [];
-        await page.route("**/*", serve(lang, posts));
+        await page.route("**/*", serve(lang, posts, name));
         await page.goto("http://magpie.test/?view=providers");
         const w = await page.evaluate(([lang, ks]) => Object.fromEntries(ks.map((k) => [k, (I18N[lang] || {})[k] || k])), [lang, [...strings, "Save", "Fetch models"]]);
         await page.locator(".row.provider", { hasText: name }).click();
@@ -152,6 +154,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(saved.body.id, "remote");
         assert.equal(saved.body.http1, true);
         assert.equal("insecureTLS" in saved.body, false, "HTTP-version selection never sends the certificate bypass");
+        assert.deepEqual(errors, []);
+      });
+
+      test(`${engine} ${lang} ${width}: Copilot shows its saved HTTP version and can switch back to automatic`, async (t) => {
+        const { page, errors, posts, w } = await open(t, "Copilot");
+        await unfold(page);
+        assert.equal(await box(page, w).isChecked(), true);
+        await box(page, w).uncheck();
+        const saved = await save(page, posts, w);
+        assert.equal(saved.body.id, "copilot");
+        assert.equal(saved.body.http1, false);
+        assert.equal("insecureTLS" in saved.body, false);
         assert.deepEqual(errors, []);
       });
 
