@@ -167,6 +167,57 @@ func wantBooked(t *testing.T, in, read, write, out int) {
 	}
 }
 
+func askMessagesAs(server *Server, body, userAgent string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body))
+	if userAgent != "" {
+		req.Header.Set("User-Agent", userAgent)
+	}
+	server.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+func TestClaudeCodeMessageStartLeavesCachedPromptToDelta(t *testing.T) {
+	request, _ := grokRequest(t)
+	for _, name := range []string{"passthrough", "plugin as sent", "translated"} {
+		t.Run(name, func(t *testing.T) {
+			reply := agyStream(agySameGenUsage)
+			body := request
+			switch name {
+			case "plugin as sent":
+				pid, _ := asSentFake(t, true, "text/event-stream", reply)
+				body = strings.Replace(body, `"fake/m1"`, `"`+pid+`/fake-claude"`, 1)
+			case "translated":
+				reply = sse(`data: {"id":"c1","choices":[{"index":0,"delta":{"content":"ok"}}]}`,
+					`data: {"id":"c1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+					`data: {"id":"c1","choices":[],"usage":{"prompt_tokens":153330,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":153330}}}`,
+					`data: [DONE]`)
+				setup(t, provider.Chat, &fake{reply: reply})
+			default:
+				setup(t, provider.Anthropic, &fake{reply: reply})
+			}
+			rec, server := askAsClaudeCodeOn(t, New(), body)
+			if rec.Code != 200 {
+				t.Fatalf("status %d: %s", rec.Code, rec.Body)
+			}
+			start, end := startAndEnd(t, rec.Body.String())
+			if start["input_tokens"] != float64(0) {
+				t.Errorf("message_start gives Claude Code extra input: %v", start)
+			}
+			if end["input_tokens"] != float64(0) || end["cache_read_input_tokens"] != float64(153330) {
+				t.Errorf("message_delta usage = %v, want only the 153330 cached prompt tokens", end)
+			}
+			calls := server.Recent()
+			if len(calls) == 0 {
+				t.Fatal("no call recorded")
+			}
+			if billed := calls[0].Usage.billed(); name != "translated" && billed.prompt()+billed.Output != 0 {
+				t.Errorf("same-generation tool reply billed tokens: %+v", billed)
+			}
+		})
+	}
+}
+
 // An upstream that counts the prompt only at its reply's end: the
 // Messages client's message_start tells magpie's estimate of the request
 // as the prompt, message_delta the upstream's own count, and the ledger
@@ -218,16 +269,25 @@ func TestMessageStartTellsEstimateWhenUncounted(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			setup(t, c.proto, &fake{reply: c.reply})
-			code, body := post(t, "/v1/messages", request)
-			if code != 200 {
-				t.Fatalf("status %d: %s", code, body)
-			}
-			start, end := startAndEnd(t, body)
-			wantCounts(t, "message_start", start, est, 0, 0, 0)
-			wantCounts(t, "message_delta", end, c.in, c.read, c.write, grokOut)
-			wantBooked(t, c.in, c.read, c.write, grokOut)
-			if !strings.Contains(body, `"text":"ok"`) && !strings.Contains(body, `"text_delta","text":"ok"`) {
-				t.Errorf("the reply's text is gone: %s", body)
+			for _, client := range []struct{ name, userAgent string }{
+				{"vanilla", ""},
+				{"unknown", "neutral-messages-client/1.0"},
+				{"Grok Build", "xai-grok-build/2.0.14"},
+			} {
+				t.Run(client.name, func(t *testing.T) {
+					rec := askMessagesAs(New(), request, client.userAgent)
+					body := rec.Body.String()
+					if rec.Code != 200 {
+						t.Fatalf("status %d: %s", rec.Code, body)
+					}
+					start, end := startAndEnd(t, body)
+					wantCounts(t, "message_start", start, est, 0, 0, 0)
+					wantCounts(t, "message_delta", end, c.in, c.read, c.write, grokOut)
+					wantBooked(t, c.in, c.read, c.write, grokOut)
+					if !strings.Contains(body, `"text":"ok"`) && !strings.Contains(body, `"text_delta","text":"ok"`) {
+						t.Errorf("the reply's text is gone: %s", body)
+					}
+				})
 			}
 		})
 	}
@@ -341,7 +401,8 @@ func TestMessageStartTellsEstimateAsSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	est, _ := estimateWithImages(req)
-	rec, s := askAsClaudeCodeOn(t, New(), body)
+	s := New()
+	rec := askMessagesAs(s, body, "xai-grok-build/2.0.14")
 	if rec.Code != 200 || len(seen()) != 1 {
 		t.Fatalf("%d, vendor asked %d times: %s", rec.Code, len(seen()), rec.Body)
 	}

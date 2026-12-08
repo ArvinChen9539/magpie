@@ -3,48 +3,23 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"strconv"
 
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// A Messages client may read the prompt's size from message_start alone.
-// Grok Build does: its context meter and its usage's input are
-// message_start's input_tokens, cache_read_input_tokens and
-// cache_creation_input_tokens, and nothing message_delta says changes
-// them, the same counts there included (uk.jent on Discord, Grok Build
-// 2.0.14: a 42,037-token prompt, 40,000 of it read from the cache and
-// 2,000 written, shown as "44 / 512k" when message_start said 37 and the
-// cache came on message_delta). Anthropic's own message_start says all
-// three. An upstream that counts the prompt by then (Anthropic, Gemini, a
-// Chat stream that counts on its first chunk) is told as it counted.
-//
-// Most others count it only at the reply's end: a Chat stream's last
-// chunk (every plugin that answers in Chat, Devin's among them), a
-// Responses stream's response.completed, a relay or plugin whose own
-// message_start is zero. Holding message_start until then would hold the
-// whole reply, so such a message_start tells magpie's estimate of the
-// request it answers instead (estimateWithImages: its text at four
-// characters a token, an image at imageTokens), all of it as
-// input_tokens, as no cache was counted yet: the prompt's size, which is
-// what a meter reads, near enough. message_delta still tells the
-// upstream's own count, the cache apart, and nothing is booked from the
-// estimate (the ledger reads the upstream's events and bytes, never what
-// the client is told).
-//
-// A client that reads both takes message_delta's: Claude Code keeps, of
-// each input field, message_delta's value when it is above zero and
-// message_start's otherwise; the SDKs' MessageStream and magpie's own
-// gatherMessages replace each field message_delta names. So the estimate
-// is never added to the count, only stands in until it comes. What is
-// left: a reply whose final input_tokens is 0 (the whole prompt read
-// from the cache) keeps the estimate as input in Claude Code's sum, and
-// an upstream that counts nothing at all leaves the estimate as the only
-// number a client sees.
-//
-// An upstream's message_start that named a prompt, however small, is
-// left as it said: whether its count leaves the cache out for later or
-// the prompt really is that size, only the upstream knows.
+// estimatesMessageStart keeps the estimate for Messages clients such as
+// Grok Build. Claude Code retains the start's input_tokens when the final
+// count is zero, then adds the final cache count (#9429).
+func estimatesMessageStart(r *http.Request) bool {
+	return !claudeCodeAsks(r) && callerOf(r).agent != "claude"
+}
+
+func clientStreamEncoder(w http.ResponseWriter, r *http.Request, proto provider.Protocol, req *Request, usage *Usage) (*sseWriter, streamEncoder) {
+	sw := newSSEWriter(w)
+	return sw, encoderStartUsage(proto, sw, req, usage, proto == provider.Anthropic && estimatesMessageStart(r))
+}
 
 // startUsage is the usage message_start tells: u, the upstream's count by
 // then, or, when it counted no prompt yet, req's estimate as its input.
@@ -70,8 +45,8 @@ type startFill struct {
 
 // startFillFor is the startFill for a reply to a Messages request,
 // body, relayed as it came; nil for any other.
-func startFillFor(proto provider.Protocol, sse bool, body []byte) *startFill {
-	if proto != provider.Anthropic || !sse {
+func startFillFor(r *http.Request, proto provider.Protocol, sse bool, body []byte) *startFill {
+	if proto != provider.Anthropic || !sse || !estimatesMessageStart(r) {
 		return nil
 	}
 	return &startFill{estimate: func() int {

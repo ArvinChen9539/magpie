@@ -2515,6 +2515,12 @@ gives each sandboxed agent a key of its own that stops working by itself
 as one `hours` limit as long as its life from the moment it is issued.
 
 Where it is issued:
+For Claude Code, a Messages stream reports upstream usage as it comes,
+without filling a zero `message_start` with an estimate. A cache-only final
+usage frame can then supply the cached input without Claude Code adding that
+estimate to it. Other clients retain the opening estimate when the upstream
+has no count (`start_usage.go`, #9429).
+
 
 - `POST /v1/magpie/keys` with `{"ttl": "1h" | 3600, "name", "models",
   "accounts", "tokens", "cost", "readOnly"}` answers 201 with the key's

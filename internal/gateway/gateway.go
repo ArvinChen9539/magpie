@@ -9754,7 +9754,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	var heldBody []byte
 	// a message_start that counts no prompt tells the request's estimate
 	// (start_usage.go): Grok Build reads the prompt from it alone
-	fill := startFillFor(proto, sse && gather == nil, body)
+	fill := startFillFor(r, proto, sse && gather == nil, body)
 	write := func(b []byte) (int, error) {
 		if wholeHold {
 			if len(heldBody)+len(b) <= 8<<20 {
@@ -12563,9 +12563,20 @@ func relayEvents(events <-chan Event, sw *sseWriter, enc streamEncoder, see func
 }
 
 func encoder(proto provider.Protocol, w *sseWriter, r *Request, usage ...*Usage) streamEncoder {
+	var counts *Usage
+	if len(usage) > 0 {
+		counts = usage[0]
+	}
+	return encoderStartUsage(proto, w, r, counts, true)
+}
+
+func encoderStartUsage(proto provider.Protocol, w *sseWriter, r *Request, usage *Usage, estimate bool) streamEncoder {
 	enc := makeEncoder(proto, w, r)
-	if len(usage) > 0 && usage[0] != nil {
-		enc = &usageEncoder{streamEncoder: enc, usage: usage[0]}
+	if messages, ok := enc.(*anthropicEncoder); ok && estimate {
+		messages.req = r
+	}
+	if usage != nil {
+		enc = &usageEncoder{streamEncoder: enc, usage: usage}
 	}
 	// a model's whole floats in a call's arguments reach the client as
 	// integers (grok_integral.go, #1431, #3152), outside usageEncoder,
@@ -12600,7 +12611,7 @@ func makeEncoder(proto provider.Protocol, w *sseWriter, r *Request) streamEncode
 	case provider.Gemini:
 		return &geminiEncoder{w: w, model: model}
 	}
-	return &anthropicEncoder{w: w, model: model, req: r}
+	return &anthropicEncoder{w: w, model: model}
 }
 
 func render(proto provider.Protocol, res Result, r *Request) []byte {
