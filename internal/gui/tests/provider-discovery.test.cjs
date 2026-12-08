@@ -180,7 +180,7 @@ for (const engine of engines) {
     const { page, control } = await fixture(t, engine, "en", { firstUse: true });
     await page.goto("http://magpie.test/?view=providers");
     await page.locator("#providerDiscovery").waitFor();
-    assert.equal(await page.locator("#addSheet").isVisible(), true);
+    await page.locator("#addSheet").waitFor({ state: "visible" });
     assert.equal(await page.locator("#view-providers > #providerDiscovery:not(.compact)").count(), 1);
     assert.equal(await page.locator("#providerDiscovery .who").isVisible(), true);
     assert.equal(await page.locator("#providers .row").count(), 0);
