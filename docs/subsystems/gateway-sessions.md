@@ -1671,10 +1671,12 @@ sign-in, the profile under `<T3 Code's folder>/userdata/providers/antigravity/`
 (or `dev/…` for its dev server; the folder is `$T3CODE_HOME` or `~/.t3`,
 `appdir.T3Code`), and those requests go to Google, not through the gateway
 (zzzkl on X; `TestAgyCallsInT3Code`, on what agy 1.5.10 wrote run that way).
-`Found` lists agy for those folders too. The Sessions page doesn't list
-them: `agy --conversation` would look in agy's own folder. T3 Code run in
-a WSL distro keeps its profiles under the distro's `~/.t3`, read with the
-distro's listing as call sources alone (`wslT3Agy`, entries marked
+`Found` lists agy for those folders too. Sessions lists each local profile's
+conversations read-only (#9437), with transcripts and search. Each profile's
+store path scopes the opaque conversation IDs shared by Sessions and Usage,
+so profiles can reuse a native conversation ID without merging their data.
+T3 Code run in a WSL distro keeps its profiles under the distro's `~/.t3`,
+read with the distro's listing as call sources alone (`wslT3Agy`, entries marked
 `callsOnly`; tovelo on Discord, `TestWSLAgyCallsInT3Code`); a
 `$T3CODE_HOME` set in the distro can't be read from Windows.
 Verification: `TestAgySessions`, `TestAgyTitleLater`, `TestAgyGrows`,

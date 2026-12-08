@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -106,9 +107,19 @@ func agySessionDirs() []string {
 }
 
 // agyDataDirs are the folders agy keeps conversations in on this computer:
-// those the Sessions page lists (agySessionDirs) and each T3 Code profile's
-// (t3AgyDirs), which is a call source alone.
+// plain agy and Cindy (agySessionDirs), and each T3 Code profile (t3AgyDirs).
 func agyDataDirs() []string { return append(agySessionDirs(), t3AgyDirs()...) }
+
+func t3AgyPrefix(dir string) string {
+	name := filepath.Clean(dir)
+	if absolute, err := filepath.Abs(name); err == nil {
+		name = absolute
+	}
+	if runtime.GOOS == "windows" {
+		name = strings.ToLower(name)
+	}
+	return "t3-" + hashHead(name)[:16] + "-"
+}
 
 // agyCallFiles are each conversation's transcript_full.jsonl, in every
 // folder agy keeps them in (agyDataDirs). A file's size and time take in
@@ -130,7 +141,12 @@ func agyCallFiles() []file {
 		out = append(out, fs...)
 	}
 	for _, d := range t3AgyDirs() {
-		out = append(out, agyTranscripts(d)...)
+		fs := agyTranscripts(d)
+		prefix := t3AgyPrefix(d)
+		for i := range fs {
+			fs[i].key = "agy:" + prefix + strings.TrimPrefix(fs[i].key, "agy:")
+		}
+		out = append(out, fs...)
 	}
 	for i := range out {
 		agyCallStat(&out[i])

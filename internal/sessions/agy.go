@@ -244,17 +244,26 @@ func agyFiles() []file {
 			prefix := cindyAgyPrefix(dir)
 			for j := range fs {
 				fs[j].readOnly = true
-				scopeCindyAgyFile(&fs[j], prefix)
+				scopeAgyFile(&fs[j], prefix)
 			}
+		}
+		out = append(out, fs...)
+	}
+	for _, dir := range t3AgyDirs() {
+		fs := agyFold(agyFilesIn(dir, runtime.GOOS))
+		prefix := t3AgyPrefix(dir)
+		for i := range fs {
+			fs[i].readOnly = true
+			scopeAgyFile(&fs[i], prefix)
 		}
 		out = append(out, fs...)
 	}
 	return out
 }
 
-// scopeCindyAgyFile gives one isolated account's conversation and its
+// scopeAgyFile gives one isolated account's conversation and its
 // parent a prefix, while the id in agy's summaries stays bare.
-func scopeCindyAgyFile(f *file, prefix string) {
+func scopeAgyFile(f *file, prefix string) {
 	f.key = "agy:" + prefix + strings.TrimPrefix(f.key, "agy:")
 	m := f.w()
 	if m.sid != "" {

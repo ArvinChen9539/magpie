@@ -23,7 +23,6 @@ func TestOnAgyOwnSignIn(t *testing.T) {
 	copyTree(t, "testdata/agy-t3", t3AgyProfile(filepath.Join(home, ".t3")))
 	Reset()
 
-	const t3 = "f8dd5efd-4ce8-499e-8359-ac13b3b2dd03"
 	kinds := map[string]int{}
 	for _, c := range Calls(time.Time{}) {
 		if c.Agent != "agy" && c.Agent != "antigravity" {
@@ -31,7 +30,7 @@ func TestOnAgyOwnSignIn(t *testing.T) {
 		}
 		kind := c.Agent
 		switch {
-		case c.Session == t3:
+		case strings.HasPrefix(c.Session, "t3-"):
 			kind = "t3"
 		case strings.HasPrefix(c.Session, "insiders-"):
 			kind = "insiders"

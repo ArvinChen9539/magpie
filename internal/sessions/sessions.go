@@ -1243,7 +1243,7 @@ func Dirs() []string {
 		{AntigravityAppDir(), antigravityConversations()},
 		{AntigravityInsidersDir(), filepath.Join(AntigravityInsidersDir(), "conversations")},
 	}
-	for _, d := range agySessionDirs() {
+	for _, d := range agyDataDirs() {
 		dirs = append(dirs, struct{ dir, sessions string }{d, filepath.Join(d, "brain")})
 	}
 	for _, d := range dirs {
