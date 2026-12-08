@@ -43,7 +43,7 @@ function serve(lang, posts) {
   });
   const state = { agents: [{ id: "codex", name: "Codex", path: "/test/codex", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
   return async (r) => {
-    const url = new URL(r.request().url());
+    const request = r.request(), url = new URL(request.url());
     const json = (data) => r.fulfill({ json: data });
     if (url.pathname === "/boot.js") return r.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return r.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
@@ -55,8 +55,8 @@ function serve(lang, posts) {
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json(groups());
-    if (url.pathname.startsWith("/api/groups/")) {
-      const body = JSON.parse(r.request().postData() || "{}");
+    if (request.method() === "POST" && url.pathname.startsWith("/api/groups/")) {
+      const body = request.postDataJSON();
       posts.push({ path: url.pathname, body });
       if (url.pathname === "/api/groups/switch") disabled = !body.on;
       return json(groups());
@@ -116,7 +116,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       for (const [isLogo, o, f] of dim) assert.deepEqual([o, f], isLogo ? ["0.6", "grayscale(1)"] : ["1", "none"]);
       assert.equal(await page.locator(".rt-gedit").count(), 0, "the switch opened the editor");
       await sw().click();
-      await page.waitForFunction(() => !document.querySelector('.rt-group[data-id="g"]')?.classList.contains("disabled"));
+      await card("g").and(page.locator(".rt-group:not(.disabled)")).waitFor();
       assert.deepEqual(posts.at(-1), { path: "/api/groups/switch", body: { id: "g", on: true } });
       assert.deepEqual(await order(), ["g", "other", "auto-one"], "switched on again, the group is not back in its place");
       assert.equal(await at(), before, "the switch moved the page");
