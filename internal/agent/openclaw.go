@@ -490,6 +490,9 @@ func openClawAt(at place) *Agent {
 				if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok && isMagpie(ref) {
 					return connect(ref)
 				}
+				if v != "" && v == openClawPrimary(c.Get(openClawModel)) {
+					return nil
+				}
 				if c.Get(openClawProvider).Exists() || ours(c) {
 					return unwire(v)
 				}

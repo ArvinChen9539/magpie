@@ -14,6 +14,14 @@ disconnected agent alone. The older `magpie <agent> default` still disconnects
 a connected agent and resets its primary field when it is already disconnected.
 For agents added through an import link, remove magpie inside the agent itself.
 
+`magpie sync` schedules an agent catalog update after refreshing the provider
+lists and waits for the scheduled update at command exit, including when the
+cached catalog is already current. For OpenClaw this refreshes the models in
+an existing managed provider and preserves the primary model and the user's
+provider settings. Reselecting OpenClaw's current native model leaves its
+configuration alone, including an existing `models.providers.magpie` block
+(#9399).
+
 `SyncCatalog` also updates existing managed model catalogs in secondary
 local Codex homes ([`codex_other_homes.go`](../../internal/agent/codex_other_homes.go)).
 Its catalog-only discovery, `appdir.CodexCatalogHomesIn`, includes

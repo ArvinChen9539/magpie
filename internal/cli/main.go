@@ -769,6 +769,7 @@ func run(args []string) error {
 		}
 		fmt.Println(green.Render("✓"), "catalog saved to", catalog.CachePath())
 		refreshLive(ctx)
+		agent.SyncCatalogSoon()
 		return nil
 	case "save", "use", "rm", "rename", "profiles":
 		return profiles(args)
