@@ -303,7 +303,7 @@ func dshOn(at place, dir, list string, fresh, lead func() string) *Agent {
 				// dsh (its route gives it no reasoningEfforts), so none is
 				// offered: dsh's own four were, and each was turned away
 				if ref, ok := strings.CutPrefix(cur["model"], magpieID+"/"); ok && modern() {
-					return static(dshLevelsAt(dir, ref)...)
+					return static(dshLevelsAt(dir, lead(), ref)...)
 				}
 				return static(dshEfforts...)
 			},
@@ -612,7 +612,7 @@ func dshMirrorHome(dir string, models []catalog.Model, gw string, start bool) er
 	if dshConfigIndex(items, dshPiRow) >= 0 {
 		on := dshWired(web)
 		if !on || len(models) > 0 {
-			if items, err = dshPutRoute(items, on, models, gw); err != nil {
+			if items, err = dshPutRoute(home, items, on, models, gw); err != nil {
 				return err
 			}
 		}
@@ -1703,7 +1703,7 @@ func dshSettingsRoute(dir string, on bool, models []catalog.Model, gw string) er
 			return nil
 		}
 		providers := &yaml.Node{Kind: yaml.MappingNode}
-		if err := dshPutProviders(providers, true, models, gw); err != nil {
+		if err := dshPutProviders(providers, true, models, gw, dshGeminiXHigh(dir)); err != nil {
 			return err
 		}
 		dshProfilesCompat(dir, providers)
@@ -1730,7 +1730,7 @@ func dshSettingsRoute(dir string, on bool, models []catalog.Model, gw string) er
 			return nil
 		}
 		providers := &yaml.Node{Kind: yaml.MappingNode}
-		if err := dshPutProviders(providers, true, models, gw); err != nil {
+		if err := dshPutProviders(providers, true, models, gw, dshGeminiXHigh(dir)); err != nil {
 			return err
 		}
 		dshProfilesCompat(dir, providers)
@@ -1745,7 +1745,7 @@ func dshSettingsRoute(dir string, on bool, models []catalog.Model, gw string) er
 		}
 		was := yamlCopy(n)
 		providers := yamlMapping(n, "providers")
-		if err := dshPutProviders(providers, on, models, gw); err != nil {
+		if err := dshPutProviders(providers, on, models, gw, dshGeminiXHigh(dir)); err != nil {
 			return false, false
 		}
 		dshProfilesCompat(dir, providers)
@@ -1928,7 +1928,7 @@ func dshSetFile(path, v string, modern bool, models []catalog.Model, gw string) 
 		drop("api-gateway")
 		drop("agent-loop")
 		drop("llm-deepseek")
-		if items, err = dshPutRoute(items, false, nil, gw); err != nil {
+		if items, err = dshPutRoute(path, items, false, nil, gw); err != nil {
 			return err
 		}
 		if modern {
@@ -1936,13 +1936,13 @@ func dshSetFile(path, v string, modern bool, models []catalog.Model, gw string) 
 		}
 	case modern && viaGateway:
 		drop("llm-deepseek") // magpie's before it was a provider of its own
-		if items, err = dshPutRoute(items, true, models, gw); err != nil {
+		if items, err = dshPutRoute(path, items, true, models, gw); err != nil {
 			return err
 		}
 		route := dshRouteFor(ref, models)
 		// a route with a level of the user's own starts on it, not on
 		// magpie's effort carried over (dshRouteLevel)
-		if !contains(dshLevelsAt(path, ref), effort) || dshLevelFor(path, items, route) != "" {
+		if !contains(dshLevelsFor(path, items, ref), effort) || dshLevelFor(path, items, route) != "" {
 			effort = ""
 		}
 		put("agent-default-model", dshDefaultLines(route, ref, effort))
@@ -1950,7 +1950,7 @@ func dshSetFile(path, v string, modern bool, models []catalog.Model, gw string) 
 		items = dshPutSearch(items, path, dshSearchModel(ref), gw)
 	case modern:
 		drop("llm-deepseek")
-		if items, err = dshPutRoute(items, false, nil, gw); err != nil {
+		if items, err = dshPutRoute(path, items, false, nil, gw); err != nil {
 			return err
 		}
 		items = dshPutSearch(items, path, "", gw)
@@ -1975,7 +1975,7 @@ func dshSetFile(path, v string, modern bool, models []catalog.Model, gw string) 
 // custom providers of the llm-pi-ai entry, or with on false takes it out.
 // Other routes there, the user's or ones dsh added beside magpie's, stay; an
 // entry left with nothing goes.
-func dshPutRoute(items []dshItem, on bool, models []catalog.Model, gw string) ([]dshItem, error) {
+func dshPutRoute(path string, items []dshItem, on bool, models []catalog.Model, gw string) ([]dshItem, error) {
 	i := dshConfigIndex(items, dshPiRow)
 	if i < 0 {
 		i = dshFindLast(items, dshPiRow)
@@ -1996,7 +1996,7 @@ func dshPutRoute(items []dshItem, on bool, models []catalog.Model, gw string) ([
 	}
 	config := yamlMapping(n, "config")
 	providers := yamlMapping(config, "providers")
-	if err := dshPutProviders(providers, on, models, gw); err != nil {
+	if err := dshPutProviders(providers, on, models, gw, on && dshGeminiXHigh(path)); err != nil {
 		return nil, err
 	}
 	if on {
@@ -2024,7 +2024,7 @@ func dshPutRoute(items []dshItem, on bool, models []catalog.Model, gw string) ([
 // llm-pi-ai config's providers mapping, or with on false takes them out. The
 // user's own routes there stay, and so do the protocol and compat switches
 // picked for magpie's in dsh's Models page.
-func dshPutProviders(providers *yaml.Node, on bool, models []catalog.Model, gw string) error {
+func dshPutProviders(providers *yaml.Node, on bool, models []catalog.Model, gw string, geminiXHigh bool) error {
 	if !on {
 		for _, k := range dshRouteKeys(providers) {
 			yamlDelKey(providers, k)
@@ -2070,11 +2070,8 @@ func dshPutProviders(providers *yaml.Node, on bool, models []catalog.Model, gw s
 		}
 		// the wire protocol the user picked for the route in dsh's
 		// Models page stays, when it is one the gateway speaks
-		api := ""
-		if v := yamlKey(yamlKey(providers, k.key), "api"); v != nil && v.Kind == yaml.ScalarNode {
-			api = v.Value
-		}
-		routes = append(routes, routeOf{k.key, dshKindConfig(k, ms, api, gw), yamlKey(providers, k.key)})
+		saved := yamlKey(providers, k.key)
+		routes = append(routes, routeOf{k.key, dshKindConfigWith(k, ms, dshSavedAPI(saved), gw, geminiXHigh), saved})
 	}
 	cfgs := make([]*dshPiRoute, len(routes))
 	for i := range routes {
@@ -2358,6 +2355,8 @@ const dshGeminiAPI = "google-generative-ai"
 // on the Chat route.
 const dshGeminiSince = "0.2.2-rc.2"
 
+const dshGeminiXHighSince = "0.2.3-alpha.4"
+
 // dshKind is one of magpie's routes in llm-pi-ai: its key among the
 // providers (what agent-default-model and a session name it by), the wire
 // protocol it is written with, and the name dsh's model list groups it
@@ -2636,6 +2635,13 @@ func dshAPI(cur, own string) string {
 	return own
 }
 
+func dshSavedAPI(route *yaml.Node) string {
+	if api := yamlKey(route, "api"); api != nil && api.Kind == yaml.ScalarNode {
+		return api.Value
+	}
+	return ""
+}
+
 // dshBaseURL is the gateway's address for a route on api. pi-ai hands the
 // base to the vendor's SDK as it is, and Anthropic's adds /v1/messages
 // itself, so Anthropic's Messages API is at the gateway's root; OpenAI's
@@ -2711,13 +2717,9 @@ func dshModelLevels(efforts []string) ([]string, *dshPiLevels) {
 
 // dshGeminiLevels are dshModelLevels for a model on Gemini's API: the
 // levels whose effort Google takes as a thinking level (minimal, low,
-// medium or high), and off. pi-ai's Google adapter refuses any other
-// before it sends ("Unsupported Google thinking level mapping",
-// resolveGoogleThinkingLevel), so a Gemini's xhigh or max failed the turn
-// there, where the gateway fitted it to the model on Chat; a level left out
-// is not offered (pi-ai clamps a start's level to one that is). Pi's
-// models.json leaves the same ones out (#3282).
-func dshGeminiLevels(levels []string, l *dshPiLevels) ([]string, *dshPiLevels) {
+// medium or high), xhigh since dshGeminiXHighSince, and off. The Google
+// adapter refuses an unsupported mapping before it sends (#3282, #9444).
+func dshGeminiLevels(levels []string, l *dshPiLevels, xhigh bool) ([]string, *dshPiLevels) {
 	if l == nil {
 		return nil, nil
 	}
@@ -2725,6 +2727,10 @@ func dshGeminiLevels(levels []string, l *dshPiLevels) ([]string, *dshPiLevels) {
 		switch strings.ToLower(e) {
 		case "minimal", "low", "medium", "high":
 			return e
+		case "xhigh":
+			if xhigh {
+				return e
+			}
 		}
 		return ""
 	}
@@ -2744,10 +2750,10 @@ func dshGeminiLevels(levels []string, l *dshPiLevels) ([]string, *dshPiLevels) {
 }
 
 // dshLevelsOn are dshModelLevels for a model on a route speaking api.
-func dshLevelsOn(efforts []string, api string) ([]string, *dshPiLevels) {
+func dshLevelsOn(efforts []string, api string, geminiXHigh bool) ([]string, *dshPiLevels) {
 	levels, l := dshModelLevels(efforts)
 	if api == dshGeminiAPI {
-		return dshGeminiLevels(levels, l)
+		return dshGeminiLevels(levels, l, geminiXHigh)
 	}
 	return levels, l
 }
@@ -2755,16 +2761,28 @@ func dshLevelsOn(efforts []string, api string) ([]string, *dshPiLevels) {
 // dshLevels are the thinking levels dsh offers for a catalog model of list
 // on the route it goes on where Gemini's API is not spoken (dshAsked).
 func dshLevels(list, ref string) []string {
-	return dshLevelsWith(list, ref, false)
+	return dshLevelsWith(list, ref, nil, false, false)
 }
 
 // dshLevelsAt are the thinking levels dsh offers for a catalog model in
-// the dsh home holding path, on the route it goes on there.
-func dshLevelsAt(path, ref string) []string {
-	return dshLevelsWith(dshListFor(path), ref, dshSpeaksGemini(path))
+// the lead profile, on the route it goes on there.
+func dshLevelsAt(dir, lead, ref string) []string {
+	if path := dshLead(dir, lead); path != "" {
+		_, items, _ := dshLook(path)
+		return dshLevelsFor(path, items, ref)
+	}
+	return dshLevelsFor(dir, nil, ref)
 }
 
-func dshLevelsWith(list, ref string, gemini bool) []string {
+func dshLevelsFor(path string, items []dshItem, ref string) []string {
+	if dshProfileList(path) {
+		items = dshOver(dirOf(path), items)
+	}
+	versions := dshReaderVersions(path)
+	return dshLevelsWith(dshListFor(path), ref, dshRoutesIn(items), dshReadersAtLeast(versions, dshGeminiSince), dshReadersAtLeast(versions, dshGeminiXHighSince))
+}
+
+func dshLevelsWith(list, ref string, routes map[string]*yaml.Node, gemini, geminiXHigh bool) []string {
 	for _, m := range sharedModels(list) {
 		if m.ID != ref {
 			continue
@@ -2780,7 +2798,9 @@ func dshLevelsWith(list, ref string, gemini bool) []string {
 			}
 			asked.APIs = dshHeadingAPIs(same)
 		}
-		levels, _ := dshLevelsOn(m.Efforts, dshKindOf(dshRouteOf(asked)).api)
+		route := dshRouteOf(asked)
+		api := dshAPI(dshSavedAPI(routes[route]), dshKindOf(route).api)
+		levels, _ := dshLevelsOn(m.Efforts, api, geminiXHigh)
 		return levels
 	}
 	return nil
@@ -2853,8 +2873,16 @@ func dshBundledVersion(app desktopApp) string {
 // read fails its whole config, where a Gemini on the Chat route is only
 // translated.
 func dshSpeaksGemini(path string) bool {
+	return dshReadersAtLeast(dshReaderVersions(path), dshGeminiSince)
+}
+
+func dshGeminiXHigh(path string) bool {
+	return dshReadersAtLeast(dshReaderVersions(path), dshGeminiXHighSince)
+}
+
+func dshReaderVersions(path string) []string {
 	if path == "" || genBase(dshListFor(path)) != "dsh" {
-		return false
+		return nil
 	}
 	p := filepath.Clean(path)
 	var vs []string
@@ -2877,15 +2905,16 @@ func dshSpeaksGemini(path string) bool {
 			return out
 		})
 	}
-	if len(vs) == 0 {
-		return false
-	}
+	return vs
+}
+
+func dshReadersAtLeast(vs []string, since string) bool {
 	for _, v := range vs {
-		if v == "" || v == "unknown" || Newer(dshGeminiSince, v) {
+		if v == "" || v == "unknown" || Newer(since, v) {
 			return false
 		}
 	}
-	return true
+	return len(vs) > 0
 }
 
 // dshAskedOne is m as a dsh is given it: without Gemini's API where that
@@ -3019,6 +3048,10 @@ func dshRouteConfig(models []catalog.Model, api, gw string) dshPiRoute {
 // on Chat Completions, reasoning.effort on Responses and, for a Claude
 // thinking adaptively, output_config.effort on Messages.
 func dshKindConfig(k dshKind, models []catalog.Model, api, gw string) dshPiRoute {
+	return dshKindConfigWith(k, models, api, gw, false)
+}
+
+func dshKindConfigWith(k dshKind, models []catalog.Model, api, gw string, geminiXHigh bool) dshPiRoute {
 	api = dshAPI(api, k.api)
 	r := dshPiRoute{DisplayName: k.name, APIKeyEnv: dshKeyRef, API: api, BaseURL: dshBaseURL(api, gw), Models: []dshPiModel{}, StreamIdleTimeoutMs: dshIdleWait, DefaultMaxTokens: dshDefaultOutput}
 	for _, m := range models {
@@ -3032,7 +3065,7 @@ func dshKindConfig(k dshKind, models []catalog.Model, api, gw string) dshPiRoute
 		case m.ImageInput != nil:
 			e.Input = []string{"text"}
 		}
-		_, e.ReasoningEfforts = dshLevelsOn(m.Efforts, api)
+		_, e.ReasoningEfforts = dshLevelsOn(m.Efforts, api, geminiXHigh)
 		// each switch is magpie's own, put as magpie has it now: a user's
 		// hand-set one of the same name says what magpie writes again says
 		switch {
@@ -3338,7 +3371,7 @@ func dshRouteAgainSaid(f string, models []catalog.Model, gw string) (string, err
 		return "route", err
 	}
 	before := dshJoin(items)
-	if items, err = dshPutRoute(items, true, models, gw); err != nil {
+	if items, err = dshPutRoute(f, items, true, models, gw); err != nil {
 		return "", nil
 	}
 	what := "search"
@@ -3390,7 +3423,7 @@ func dshWriteParsed(f string, head []string, items []dshItem, models []catalog.M
 		return false, nil
 	}
 	before := dshJoin(items)
-	if items, err := dshPutRoute(items, true, models, gw); err != nil {
+	if items, err := dshPutRoute(f, items, true, models, gw); err != nil {
 		return false, nil
 	} else if dshJoin(items) == before {
 		return false, nil
@@ -3515,9 +3548,10 @@ type dshRounds struct {
 // dshRoundKey is what a round goes by: dsh's files it reads, the gateway's
 // address and magpie's models, each as a sum.
 type dshRoundKey struct {
-	files  uint64
-	gw     string
-	models uint64
+	files       uint64
+	gw          string
+	models      uint64
+	geminiXHigh bool
 }
 
 // dshFilesSum sums the files a round reads, by path and bytes: each
@@ -3626,11 +3660,11 @@ func (r *dshRounds) once() string {
 	// again, 158 MB of what a real account's magpie allocated in its first
 	// minute
 	defer provider.Hold()()
-	key := dshRoundKey{files: dshFilesSum(dir, files), gw: gateway.URL(), models: r.last.models}
+	key := dshRoundKey{files: dshFilesSum(dir, files), gw: gateway.URL(), models: r.last.models, geminiXHigh: dshGeminiXHigh(dir)}
 	// the stamp is read before the models are built: a change while they
 	// are moves it past the one kept, and the next round builds them again
 	var models []catalog.Model
-	if stamp := provider.StampNow(); !r.built || stamp != r.stamp || dshModelsStale(r.at, time.Now()) {
+	if stamp := provider.StampNow(); !r.built || stamp != r.stamp || key.geminiXHigh != r.last.geminiXHigh || dshModelsStale(r.at, time.Now()) {
 		models = dshAsked(dir, magpieModels(list))
 		r.stamp, r.at, r.built = stamp, time.Now(), true
 		key.models = dshModelsSum(models)
@@ -3822,7 +3856,7 @@ func dshFillNewProfiles(files []string, models []catalog.Model, gw string) error
 			continue
 		}
 		// a model of the user's: magpie's are listed beside it
-		if items, err = dshPutRoute(items, true, models, gw); err != nil {
+		if items, err = dshPutRoute(f, items, true, models, gw); err != nil {
 			continue
 		}
 		if err := dshWrite(f, head, items); err != nil {
@@ -4066,7 +4100,7 @@ func dshSetEffort(dir, v, gw, lead string) error {
 		ref, viaGateway := strings.CutPrefix(model, magpieID+"/")
 		levels := dshEfforts
 		if viaGateway {
-			levels = dshLevelsAt(dir, ref)
+			levels = dshLevelsAt(dir, lead, ref)
 		}
 		route := dshRoute
 		if viaGateway {
@@ -4209,9 +4243,10 @@ type dshRoundRecord struct {
 }
 
 type dshRoundRecorded struct {
-	Files  uint64 `json:"files"`
-	GW     string `json:"gw"`
-	Models uint64 `json:"models"`
+	Files       uint64 `json:"files"`
+	GW          string `json:"gw"`
+	Models      uint64 `json:"models"`
+	GeminiXHigh bool   `json:"geminiXHigh,omitempty"`
 }
 
 var dshKeptMu sync.Mutex
@@ -4258,7 +4293,7 @@ func dshRoundKept(dir, list string) (dshRoundKey, bool) {
 	if !ok {
 		return dshRoundKey{}, false
 	}
-	return dshRoundKey{files: r.Files, gw: r.GW, models: r.Models}, true
+	return dshRoundKey{files: r.Files, gw: r.GW, models: r.Models, geminiXHigh: r.GeminiXHigh}, true
 }
 
 // dshKeepRound records a round that found nothing to write, for the next
@@ -4274,7 +4309,7 @@ func dshKeepRound(dir, list string, key dshRoundKey) {
 	if !ok {
 		k = dshRoundRecord{Version: gateway.Version}
 	}
-	r := dshRoundRecorded{Files: key.files, GW: key.gw, Models: key.models}
+	r := dshRoundRecorded{Files: key.files, GW: key.gw, Models: key.models, GeminiXHigh: key.geminiXHigh}
 	id := dir + "\x00" + list
 	if was, ok := k.Rounds[id]; ok && was == r {
 		return

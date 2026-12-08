@@ -16,7 +16,7 @@ import (
 func init() { dshAppVersion = func() string { return "" } }
 
 // dshGeminiHome is dshRouteHome with a provider serving a Gemini on
-// Google's API alone, with levels Google takes and one (xhigh) it doesn't,
+// Google's API alone, with a model advertising xhigh,
 // and the dsh CLI and desktop app saying cli and app.
 func dshGeminiHome(t *testing.T, cli, app string) (home, dir, web string) {
 	t.Helper()
@@ -120,6 +120,105 @@ func TestDshGeminiRoute(t *testing.T) {
 	}
 }
 
+func TestDshGeminiXHigh(t *testing.T) {
+	for _, test := range []struct {
+		name, cli, app string
+		withoutXHigh   bool
+		savedChat      bool
+		want           bool
+	}{
+		{name: "alpha.3", cli: "0.2.3-alpha.3"},
+		{name: "alpha.4", cli: "0.2.3-alpha.4", want: true},
+		{name: "newer desktop", app: "0.2.3", want: true},
+		{name: "older desktop", cli: "0.2.3-alpha.4", app: "0.2.3-alpha.3"},
+		{name: "model lacks xhigh", cli: "0.2.3-alpha.4", withoutXHigh: true},
+		{name: "saved Chat API", cli: "0.2.3-alpha.3", savedChat: true, want: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			home, dir, web := dshGeminiHome(t, test.cli, test.app)
+			if test.withoutXHigh {
+				if err := catalog.SaveLive("gem", "http://127.0.0.1:1/v1beta", []catalog.Model{{ID: "gemini-3-flash", Efforts: []string{"low", "high", "max"}}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const model = "magpie/gem/gemini-3-flash"
+			agent := dsh(home)
+			if err := agent.Field("model").Set(model); err != nil {
+				t.Fatal(err)
+			}
+			api := dshGeminiAPI
+			if test.savedChat {
+				api = "openai-completions"
+				before, err := os.ReadFile(web)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(web, []byte(strings.Replace(string(before), "api: "+dshGeminiAPI, "api: "+api, 1)), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := agent.Sync(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			route := dshPiProviders(t, web)["magpie-gemini"]
+			if route.API != api || len(route.Models) != 1 {
+				t.Fatalf("Gemini route: %+v", route)
+			}
+			if levels := route.Models[0].ReasoningEfforts; levels == nil || (levels.XHigh == "xhigh") != test.want || levels.Max != "" {
+				t.Fatalf("catalog efforts: %+v, want xhigh %v and no max", levels, test.want)
+			}
+			if !test.savedChat {
+				settings, err := os.ReadFile(dshSettings(dir))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(string(settings), "xhigh: xhigh") != test.want {
+					t.Fatalf("settings.yaml xhigh: want %v\n%s", test.want, settings)
+				}
+			}
+			effort := agent.Field("effort")
+			var offered []string
+			for _, option := range effort.Options(map[string]string{"model": model}) {
+				offered = append(offered, option.Value)
+			}
+			if contains(offered, "xhigh") != test.want || contains(offered, "max") {
+				t.Fatalf("picker offers %v, want xhigh %v and no max", offered, test.want)
+			}
+			if err := effort.Set("xhigh"); (err == nil) != test.want {
+				t.Fatalf("Set(xhigh): %v, want success %v", err, test.want)
+			}
+			if test.want && effort.Get() != "xhigh" {
+				t.Fatalf("assigned effort: %q", effort.Get())
+			}
+		})
+	}
+}
+
+func TestDshGeminiXHighRefreshesOnDistroVersionChange(t *testing.T) {
+	home, dir, web := dshGeminiHome(t, "0.2.3-alpha.4", "")
+	dshDistros.Store(dir, "0.2.3-alpha.3")
+	t.Cleanup(func() { dshDistros.Delete(dir) })
+	if err := dsh(home).Field("model").Set("magpie/gem/gemini-3-flash"); err != nil {
+		t.Fatal(err)
+	}
+	rounds := &dshRounds{home: func() string { return dir }}
+	for _, version := range []string{"0.2.3-alpha.3", "0.2.3-alpha.4", "0.2.3-alpha.3"} {
+		dshDistros.Store(dir, version)
+		for range 2 {
+			if trouble := rounds.once(); trouble != "" {
+				t.Fatal(trouble)
+			}
+		}
+		if !rounds.done {
+			t.Fatalf("round did not settle on %s", version)
+		}
+		_, model := dshRouteEntry(t, web, "gem/gemini-3-flash")
+		if levels := model.ReasoningEfforts; levels == nil || (levels.XHigh == "xhigh") != (version == "0.2.3-alpha.4") {
+			t.Fatalf("catalog efforts on %s: %+v", version, levels)
+		}
+	}
+}
+
 // A dsh before 0.2.2-rc.2 refuses a route on google-generative-ai while it
 // reads its config (llm-pi-ai's schema knows its own apis alone), so where
 // any dsh reading the home is older, or says no version, a Gemini stays on
@@ -210,14 +309,14 @@ func TestDshSpeaksGeminiByTheDshReadingTheHome(t *testing.T) {
 // Only Gemini's levels are held to Google's: a level of another name, or a
 // model left with off alone, is not offered.
 func TestDshGeminiLevels(t *testing.T) {
-	levels, l := dshLevelsOn([]string{"none", "low", "high", "max"}, dshGeminiAPI)
+	levels, l := dshLevelsOn([]string{"none", "low", "high", "max"}, dshGeminiAPI, false)
 	if strings.Join(levels, ",") != "off,low,high" || l == nil || *l != (dshPiLevels{Off: "none", Low: "low", High: "high"}) {
 		t.Fatalf("%v %+v", levels, l)
 	}
-	if levels, l := dshLevelsOn([]string{"none", "xhigh", "max"}, dshGeminiAPI); levels != nil || l != nil {
+	if levels, l := dshLevelsOn([]string{"none", "xhigh", "max"}, dshGeminiAPI, false); levels != nil || l != nil {
 		t.Fatalf("off alone offered: %v %+v", levels, l)
 	}
-	if levels, _ := dshLevelsOn([]string{"none", "low", "high", "max"}, "openai-completions"); strings.Join(levels, ",") != "off,low,high,max" {
+	if levels, _ := dshLevelsOn([]string{"none", "low", "high", "max"}, "openai-completions", false); strings.Join(levels, ",") != "off,low,high,max" {
 		t.Fatalf("Chat's levels: %v", levels)
 	}
 }
