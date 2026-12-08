@@ -32,7 +32,7 @@ import "time"
 
 // staleWindowVendors are the providers whose quota readings can tell a
 // window a reset already replaced.
-var staleWindowVendors = map[string]bool{"agy-cli": true, "antigravity": true, "antigravity-plugin": true}
+var staleWindowVendors = map[string]bool{"agy-cli": true, "agy-tui": true, "antigravity": true, "antigravity-plugin": true}
 
 // staleHold is how long after the later window was last read a reading
 // of an earlier one is still taken for a stale replica's: twelve of

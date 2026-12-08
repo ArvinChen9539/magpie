@@ -30,6 +30,22 @@ func agyCard(provider string, left float64, reset time.Time) SubscriptionQuota {
 	}}
 }
 
+func TestQuotaStaleReplicaOnAgyTUI(t *testing.T) {
+	at := mustTime(t, "2026-11-24T01:00:00Z")
+	newReset, oldReset := at.Add(7*24*time.Hour), at.Add(3*time.Hour)
+	newStart, oldStart := at, oldReset.Add(-7*24*time.Hour)
+	points := []QuotaPoint{
+		{At: at, Left: 100, Start: &newStart, ResetsAt: &newReset},
+		{At: at.Add(time.Minute), Left: 2, Start: &oldStart, ResetsAt: &oldReset},
+	}
+	for _, provider := range []string{"agy-cli", "agy-tui"} {
+		got := withoutStale(provider, points)
+		if len(got) != 1 || !got[0].ResetsAt.Equal(newReset) {
+			t.Errorf("%s retained a stale replica: %+v", provider, got)
+		}
+	}
+}
+
 // TestQuotaStaleReplicaAfterReset: Google's quota, after a reset, answers
 // from replicas that still tell the window the reset ended. The owner's
 // agy readings of 11-17 (Gemini 7 days, to the second): 7.32% left of the
