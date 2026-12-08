@@ -59,7 +59,7 @@ func askedOutput(p provider.Provider, model string) int {
 	for i := range cat {
 		e := &cat[i] // an Entry is ~1.3KB, the catalog hundreds
 		if e.Group == "" && e.Provider.ID == p.ID && (e.Model == model || e.ID == model) {
-			return e.PublishedOutput()
+			return provider.OutputWithin(e.Context, e.Output)
 		}
 	}
 	return 0

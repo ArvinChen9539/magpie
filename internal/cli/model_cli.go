@@ -1400,12 +1400,11 @@ func modelOutput(args []string) error {
 			fmt.Println(muted.Render(id), faint.Render("· is not a model this provider serves"))
 			return nil
 		}
-		// the limit agents are told and the gateway's model list gives:
-		// within the model's window (#1438)
+		// the limit published in the gateway's model list
 		out := e.PublishedOutput()
 		fmt.Println(bold.Render(tokenCount(out)), muted.Render("· "+id))
-		if out < e.Output {
-			fmt.Println(faint.Render("  · " + tokenCount(e.Output) + ", kept within its " + tokenCount(e.Context) + " window"))
+		if out == 0 && e.Output > 0 {
+			fmt.Println(faint.Render("  · " + tokenCount(e.Output) + " would leave no input room in its " + tokenCount(e.Context) + " window"))
 		}
 		switch {
 		case s.ModelOutputs[id] > 0 && s.ModelOutputs[p.ID+"/*"] > 0:

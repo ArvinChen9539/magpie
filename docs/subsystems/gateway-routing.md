@@ -4639,6 +4639,11 @@ it listed before, unchanged and first, then one row per bare model id
 the row of the entry that id reaches, with its label, under the bare id.
 `GET /v1/models/{id}` answers a bare id the same way (`provider.BareEntry`).
 
+Published model metadata omits the output limit when the reported value
+equals or exceeds the context window. A valid user override is still
+published. The numeric guard for sizing requests remains independent
+(`TestModelListsKeepOutputWithinTheWindow`, #9423).
+
 - Which entry: the gateway's own resolution, so the list never offers what
   a request would not reach. A found or user group the id names (`groupForIn`,
   as `GroupFor`) gives the group's row; else `resolveIn` (as `Resolve`)
