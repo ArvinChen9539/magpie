@@ -227,7 +227,12 @@ func sessionsTo(w io.Writer, args []string, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	defer sessions.OneListing()()
 	if o.days >= 0 {
+		if edits := stats.SessionUsageReplacements(); len(edits) != 0 {
+			adjusted, _ := sessions.StatsWithGatewayUsage([]int{o.days}, now, edits)
+			return sessionStats(w, o, adjusted[0], now)
+		}
 		return sessionStats(w, o, sessions.StatsAt(o.days, now), now)
 	}
 	// the list reads every session, as the "%d more" foot and a model or
@@ -235,7 +240,9 @@ func sessionsTo(w io.Writer, args []string, now time.Time) error {
 	// cut it to 200 whatever --limit said, so --limit 500 could never show
 	// more than 200 and the foot was counted off that truncated list. Only
 	// o.limit rows are printed, so reading the rest costs a parse, not output
-	return sessionList(w, o, sessions.List(sessions.All), now)
+	list := sessions.List(sessions.All)
+	sessions.ReplaceListedUsage(list, stats.SessionUsageReplacements())
+	return sessionList(w, o, list, now)
 }
 
 // resolve finds what was typed among what there is: the same, then the

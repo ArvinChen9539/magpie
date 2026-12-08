@@ -300,11 +300,12 @@ func gatewayProjection() gatewayProjectionEntry {
 // Windows settled at ~600 MB). The next ask counts the log again, as a
 // start does. Says whether anything was kept.
 func ForgetGatewaySessions() bool {
+	hadEdits := forgetSessionUsage()
 	gatewayCache.Lock()
 	defer gatewayCache.Unlock()
 	kept := gatewayCache.entry != nil || gatewayCache.prefix != nil
 	gatewayCache.entry, gatewayCache.prefix = nil, nil
-	return kept
+	return kept || hadEdits
 }
 
 // GatewaySessionsKept says whether a projection is kept, for the app's

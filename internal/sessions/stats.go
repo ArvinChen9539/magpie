@@ -226,6 +226,11 @@ func StatsAndNativeAll(days []int) ([]Stats, map[string]bool) {
 	return statsKept(days, time.Now(), true, alias, names)
 }
 
+func StatsWithGatewayUsage(days []int, now time.Time, replacements UsageReplacements) ([]Stats, map[string]bool) {
+	alias, names := provider.UsageAliasKeyed()
+	return statsKept(days, now, true, alias, names, replacements)
+}
+
 func statsAt(days int, now time.Time) Stats { return statsIn(days, now, nil) }
 
 // statsIn is statsAt, filling native as StatsAndNative says when not nil.
@@ -253,7 +258,11 @@ func statsReadAll(ranges []int, now time.Time, native map[string]bool, alias fun
 // statsKept is statsReadAll, and the agent|id of every session listed when
 // native is asked for. The ranges' Stats, aliased, and the map are kept for
 // the next read (keptStats), so neither is written.
-func statsKept(ranges []int, now time.Time, wantNative bool, alias func(string) string, names string) ([]Stats, map[string]bool) {
+func statsKept(ranges []int, now time.Time, wantNative bool, alias func(string) string, names string, edits ...UsageReplacements) ([]Stats, map[string]bool) {
+	var replacements UsageReplacements
+	if len(edits) != 0 {
+		replacements = edits[0]
+	}
 	now = now.In(Local())
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, Local())
 
@@ -276,7 +285,7 @@ func statsKept(ranges []int, now time.Time, wantNative bool, alias func(string) 
 	var todo []int
 	for i, days := range ranges {
 		st, ok := keptStats.ranges[days]
-		if !ok {
+		if !ok || len(replacements) != 0 {
 			todo = append(todo, i)
 		}
 		out[i] = st
@@ -313,6 +322,21 @@ func statsKept(ranges []int, now time.Time, wantNative bool, alias func(string) 
 	// counted once.
 	copies, branches := ccFamily(files)
 	copied := ccCopyStates(files, ccJoin(copies, branches))
+	if len(replacements) != 0 {
+		blocked := map[string]bool{}
+		for key, keeper := range copies {
+			blocked[key], blocked[keeper] = true, true
+		}
+		for key := range branches {
+			blocked[key] = true
+		}
+		replacements = maps.Clone(replacements)
+		for _, source := range files {
+			if blocked[source.key] {
+				delete(replacements, source.path)
+			}
+		}
+	}
 	// a subagent's file counts in the folder of its session's own file
 	folder := map[string]string{}
 	for _, f := range files {
@@ -321,12 +345,14 @@ func statsKept(ranges []int, now time.Time, wantNative bool, alias func(string) 
 		}
 	}
 	for _, i := range todo {
-		st := statsOfRange(ranges[i], today, files, copies, copied, folder, listed, identities, taskTitles, price, titles)
-		keepDesktop(st)
+		st := statsOfRange(ranges[i], today, files, copies, copied, folder, listed, identities, taskTitles, price, titles, replacements)
 		if alias != nil {
 			aliasOwned(&st, alias)
 		}
-		keepRange(ranges[i], st, ranges)
+		if len(edits) == 0 || len(edits[0]) == 0 {
+			keepDesktop(st)
+			keepRange(ranges[i], st, ranges)
+		}
 		out[i] = st
 	}
 	keptStats.titles.settle()
@@ -358,7 +384,7 @@ func appsOf(files []file) map[string]string {
 // assemble the range's own.
 func statsOfRange(days int, today time.Time, files []file, copies map[string]string, copied map[string]*state,
 	folder map[string]string, listed map[string]Session, identities map[string]CodexIdentity, taskTitles map[codexTaskTitle]string,
-	price func(string) *catalog.Price, titles func(string) string) Stats {
+	price func(string) *catalog.Price, titles func(string) string, replacements UsageReplacements) Stats {
 	var since time.Time
 	from := ""
 	if days > 0 {
@@ -374,6 +400,7 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 		hours hours
 	}
 	use := map[uk]Tokens{}
+	var gatewayUse map[uk]Model
 	act := map[ak]*act0{}
 	// each day's shares in peak hours, by peakKey: most days have none
 	hot := map[ak]map[string]Tokens{}
@@ -399,6 +426,7 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 		skillLast        map[string]string
 		perDate          []dayShare
 		peaks            map[string]Tokens
+		gateway          map[string]Model
 	}
 	shares := map[string]*share{}
 	apps := appsOf(files)
@@ -421,6 +449,16 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 			cwd = st.Cwd
 		}
 		agent := cmp.Or(apps[f.key], f.agent)
+		var actual []UsageReplacement
+		st, actual = replaceFileUsage(f, st, replacements[f.path])
+		var actualByDay map[string][]Model
+		if len(actual) > 0 {
+			actualByDay = make(map[string][]Model)
+			for _, edit := range actual {
+				date := dateOf(edit.Native.Time)
+				actualByDay[date] = append(actualByDay[date], edit.Gateway)
+			}
+		}
 		for date, d := range st.Days.all() {
 			if date == "" || date < from || date > out.To {
 				continue
@@ -471,6 +509,19 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 				pi = len(sh.perDate) - 1
 			}
 			pd := &sh.perDate[pi]
+			for _, model := range actualByDay[date] {
+				if gatewayUse == nil {
+					gatewayUse = map[uk]Model{}
+				}
+				if sh.gateway == nil {
+					sh.gateway = map[string]Model{}
+				}
+				key := uk{date, agent, cwd, model.Model}
+				gatewayUse[key] = mergeUsageModel(gatewayUse[key], model)
+				addUsageModel(sh.gateway, model)
+				pd.counted, dates[date] = true, true
+				pd.output += model.Output
+			}
 			for model, t := range d.Models.all() {
 				if !t.zero() {
 					mi := slices.IndexFunc(sh.models, func(m modelShare) bool { return m.model == model })
@@ -525,6 +576,11 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 	for k := range use {
 		nUse[k.date]++
 	}
+	for k := range gatewayUse {
+		if _, exists := use[k]; !exists {
+			nUse[k.date]++
+		}
+	}
 	for k := range act {
 		nAct[k.date]++
 	}
@@ -537,7 +593,16 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 		if p := price(k.model); p != nil {
 			u.Cost, u.Priced = costIn(*p, k.model, t, hot[ak{k.date, k.agent, k.cwd}]), true
 		}
+		if model, ok := gatewayUse[k]; ok {
+			u.Tokens.add(model.Tokens)
+			u.Cost += model.Cost
+			u.Priced = u.Priced && model.Priced
+			delete(gatewayUse, k)
+		}
 		byDate[k.date].Usage = append(byDate[k.date].Usage, u)
+	}
+	for k, model := range gatewayUse {
+		byDate[k.date].Usage = append(byDate[k.date].Usage, Usage{Agent: k.agent, Cwd: k.cwd, Model: k.model, Tokens: model.Tokens, Cost: model.Cost, Priced: model.Priced})
 	}
 	for k, a := range act {
 		v := Active{Agent: k.agent, Cwd: k.cwd, Seconds: a.ms / 1000}
@@ -632,8 +697,20 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 				sum.Priced = false
 			}
 		}
+		for _, name := range slices.Sorted(maps.Keys(sh.gateway)) {
+			model := sh.gateway[name]
+			sum.Tokens.add(model.Tokens)
+			sum.Cost += model.Cost
+			sum.Priced = sum.Priced && model.Priced
+			at := slices.IndexFunc(sh.models, func(native modelShare) bool { return native.model == name })
+			if at < 0 {
+				sh.models = append(sh.models, modelShare{model: name, t: model.Tokens})
+			} else {
+				sh.models[at].t.add(model.Tokens)
+			}
+		}
 		slices.SortStableFunc(sh.models, func(a, b modelShare) int {
-			return cmp.Compare(b.t.Input+b.t.Output, a.t.Input+a.t.Output)
+			return cmp.Or(cmp.Compare(b.t.Input+b.t.Output, a.t.Input+a.t.Output), cmp.Compare(a.model, b.model))
 		})
 		sum.Models = make([]string, 0, len(sh.models))
 		for _, m := range sh.models {

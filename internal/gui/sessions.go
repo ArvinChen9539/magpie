@@ -141,6 +141,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 		}
 		// an uninstalled agent's rows that were taken off the list
 		list = sessions.ForgottenOut(list)
+		sessions.ReplaceListedUsage(list, usage.SessionUsageReplacements())
 		nativeKeys := make(map[string]bool, len(list))
 		for _, s := range list {
 			// its copies' and subagents' ids among them
@@ -263,6 +264,12 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 	mux.HandleFunc("GET /api/sessions/one", func(rw http.ResponseWriter, r *http.Request) {
 		key := r.URL.Query().Get("key")
 		s, ok := sessions.Get(key)
+		if ok && sessions.CanReplaceGatewayUsage(s.Agent) {
+			defer sessions.ShareListing()()
+			listed := []sessions.Session{s}
+			sessions.ReplaceListedUsage(listed, usage.SessionUsageReplacements())
+			s = listed[0]
+		}
 		if !ok {
 			if a, id, found := strings.Cut(key, ":"); found {
 				if g, gok := usage.GatewaySessionByID(a, id, nil); gok {
@@ -642,6 +649,7 @@ type statsBase struct {
 	nativeKeys map[string]bool
 	log        uint64
 	logKnown   bool
+	enriched   bool
 }
 
 // statsMade is a range's stats and what they were made from.
@@ -862,16 +870,23 @@ func gatewayNow(days int, k *statsKept) (sessions.Stats, uint64) {
 	if !known || log == base.log {
 		return st, gen
 	}
-	next := withGatewaySessions(base.native, days, base.nativeKeys)
+	defer sessions.ShareListing()()
+	native, nativeKeys := base.native, base.nativeKeys
+	edits := usage.SessionUsageReplacements()
+	if len(edits) != 0 || base.enriched {
+		adjusted, keys := sessions.StatsWithGatewayUsage([]int{days}, time.Now(), edits)
+		native, nativeKeys = adjusted[0], keys
+	}
+	next := withGatewaySessions(native, days, nativeKeys)
 	statsMemo.Lock()
 	defer statsMemo.Unlock()
 	if k.base != base {
 		return k.st, k.gen
 	}
-	if !sameStats(k.st, next) {
+	if !sameStats(k.st, next) || (len(edits) != 0 || base.enriched) && !reflect.DeepEqual(k.st.Sessions, next.Sessions) {
 		k.st, k.gen = next, statsGen.Add(1)
 	}
-	k.base = &statsBase{native: base.native, nativeKeys: base.nativeKeys, log: log, logKnown: true}
+	k.base = &statsBase{native: native, nativeKeys: nativeKeys, log: log, logKnown: true, enriched: len(edits) != 0}
 	return k.st, k.gen
 }
 
@@ -1016,13 +1031,21 @@ func combinedSessionStatsAll(days []int) []sessions.Stats {
 // range's stats were made from. The log's version is read first: a call
 // written while the files are read is merged again at the next ask.
 func combinedSessionStatsMade(days []int) []statsMade {
+	defer sessions.ShareListing()()
 	log, known := usage.LogVersion()
-	sts, nativeKeys := statsAndNative(days)
+	var sts []sessions.Stats
+	var nativeKeys map[string]bool
+	edits := usage.SessionUsageReplacements()
+	if len(edits) != 0 {
+		sts, nativeKeys = sessions.StatsWithGatewayUsage(days, time.Now(), edits)
+	} else {
+		sts, nativeKeys = statsAndNative(days)
+	}
 	made := make([]statsMade, len(sts))
 	for i := range sts {
 		made[i] = statsMade{
 			st:   withGatewaySessions(sts[i], days[i], nativeKeys),
-			base: &statsBase{native: sts[i], nativeKeys: nativeKeys, log: log, logKnown: known},
+			base: &statsBase{native: sts[i], nativeKeys: nativeKeys, log: log, logKnown: known, enriched: len(edits) != 0},
 		}
 	}
 	return made
