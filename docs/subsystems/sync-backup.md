@@ -852,6 +852,11 @@ with them (`Parts.AgentFiles`). Back up by itself doesn't carry them.
   commit is built. A ref update that is not a fast-forward is built again on
   the new head, up to three times; if the new head changed the file it is
   `errChanged`. A branch deleted meanwhile is an error, never created.
+- The head commit's object ID selects SHA-1 (40 hexadecimal digits) or
+  SHA-256 (64) for blob IDs, including part lists and their blobs (#9216).
+  For an empty repository initialized through the Contents API, Git Data
+  writes use the head created by that first commit. A part is verified
+  with the hash indicated by its listed object ID before assembly.
 - A blob goes up as base64 in one JSON body, a third larger than the file,
   and GitHub refuses a body well under the 100 MB a blob can hold: a
   50.8 MB backup (about 68 MB of body) got 422 "Sorry, your input was too

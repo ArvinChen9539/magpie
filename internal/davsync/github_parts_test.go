@@ -29,6 +29,50 @@ const backupAt = "main|team/magpie/" + file
 
 func partAt(i int) string { return "main|team/magpie/" + file + ".parts/" + strconv.Itoa(i) }
 
+func TestGitHubSHA256Backup(t *testing.T) {
+	ctx := context.Background()
+	for _, empty := range []bool{false, true} {
+		t.Run(strconv.FormatBool(empty), func(t *testing.T) {
+			fixture := newGithubFixture(t)
+			fixture.sha256, fixture.empty = true, empty
+			backend, err := newGitHub(githubConfig())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var previous version
+			for _, data := range [][]byte{filled(githubPart+1, 91), []byte("single-file backup")} {
+				saved, err := backend.put(ctx, data, previous.ETag)
+				if err != nil {
+					t.Fatalf("write %d bytes: %v", len(data), err)
+				}
+				if len(saved.ETag) != 64 || saved.ETag != fixture.blobID(fixture.objects[backupAt]) {
+					t.Fatalf("unexpected blob ID: %q", saved.ETag)
+				}
+				if got, read, err := backend.get(ctx, version{}); err != nil || read != saved || !bytesEqual(got, data) {
+					t.Fatalf("read %d bytes: got %d, version %v, error %v", len(data), len(got), read, err)
+				}
+				if len(data) > githubPart {
+					var list githubParts
+					if err := json.Unmarshal(fixture.objects[backupAt], &list); err != nil || len(list.Parts) != 2 {
+						t.Fatalf("invalid manifest: %+v, %v", list, err)
+					}
+					part := list.Parts[1]
+					original := fixture.blobs[part.SHA]
+					fixture.blobs[part.SHA] = []byte{original[0] ^ 1}
+					if got, _, err := backend.get(ctx, version{}); got != nil || err == nil || !strings.Contains(err.Error(), "different part 2") {
+						t.Fatalf("corrupted SHA-256 part accepted: %d bytes, %v", len(got), err)
+					}
+					fixture.blobs[part.SHA] = original
+				}
+				previous = saved
+			}
+			if fixture.parts() != 0 {
+				t.Fatal("switching to a single-file backup left old SHA-256 parts")
+			}
+		})
+	}
+}
+
 // parts is how many part files the branch holds beside the backup.
 func (f *githubFixture) parts() int {
 	n := 0

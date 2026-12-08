@@ -3,7 +3,9 @@ package davsync
 import (
 	"bytes"
 	"context"
-	"crypto/sha1"
+	"crypto"
+	_ "crypto/sha1"
+	_ "crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -108,7 +110,7 @@ func parseParts(b []byte) (*githubParts, error) {
 	}
 	total := int64(0)
 	for _, p := range m.Parts {
-		if len(p.SHA) != 40 || p.Size <= 0 || p.Size > githubPart {
+		if githubObjectHash(p.SHA) == 0 || p.Size <= 0 || p.Size > githubPart {
 			return nil, errors.New("the GitHub backup's list of parts is damaged")
 		}
 		total += p.Size
@@ -395,7 +397,7 @@ func (g *github) get(ctx context.Context, have version) ([]byte, version, error)
 		if err != nil {
 			return nil, v, fmt.Errorf("reading part %d of the GitHub backup: %w", i+1, err)
 		}
-		if gitBlobSHA(b) != p.SHA {
+		if gitBlobSHA(b, githubObjectHash(p.SHA)) != p.SHA {
 			return nil, v, fmt.Errorf("GitHub returned a different part %d of the backup than its list names", i+1)
 		}
 		whole = append(whole, b...)
@@ -432,26 +434,10 @@ func (g *github) commit(ctx context.Context, name string, data []byte, sha strin
 	if err := g.prepare(ctx); err != nil {
 		return version{}, err
 	}
-	var writes []githubWrite
-	if !remove && name == file && len(data) > githubPart {
-		m := githubParts{Format: "magpie-backup", Version: 2, Split: githubSplit, Size: int64(len(data))}
-		for i, off := 0, 0; off < len(data); i, off = i+1, off+githubPart {
-			p := data[off:min(off+githubPart, len(data))]
-			writes = append(writes, githubWrite{g.at(partName(i)), gitBlobSHA(p), p})
-			m.Parts = append(m.Parts, githubPartRef{gitBlobSHA(p), int64(len(p))})
-		}
-		list, err := json.Marshal(m)
-		if err != nil {
-			return version{}, err
-		}
-		writes = append(writes, githubWrite{g.at(name), gitBlobSHA(list), list})
-	} else if !remove {
-		writes = []githubWrite{{g.at(name), gitBlobSHA(data), data}}
-	}
 	if g.empty {
 		// One file is tried through the Contents API first; parts can't go
 		// that way, so they start on a first commit of the note's.
-		if len(writes) <= 1 {
+		if remove || name != file || len(data) <= githubPart {
 			v, err := g.contents(ctx, name, data, sha, remove)
 			if !errors.Is(err, errTooLarge) {
 				return v, err
@@ -465,7 +451,7 @@ func (g *github) commit(ctx context.Context, name string, data []byte, sha strin
 	}
 	sent := map[string]bool{}
 	for try := 0; ; try++ {
-		v, err := g.gitCommit(ctx, name, writes, sha, sent)
+		v, err := g.gitCommit(ctx, name, data, sha, remove, sent)
 		if !errors.Is(err, errBehind) {
 			return v, err
 		}
@@ -476,6 +462,25 @@ func (g *github) commit(ctx context.Context, name string, data []byte, sha strin
 			return version{}, errChanged
 		}
 	}
+}
+
+func (g *github) gitWrites(name string, data []byte, format crypto.Hash) ([]githubWrite, error) {
+	if name != file || len(data) <= githubPart {
+		return []githubWrite{{g.at(name), gitBlobSHA(data, format), data}}, nil
+	}
+	var writes []githubWrite
+	list := githubParts{Format: "magpie-backup", Version: 2, Split: githubSplit, Size: int64(len(data))}
+	for off := 0; off < len(data); off += githubPart {
+		part := data[off:min(off+githubPart, len(data))]
+		sha := gitBlobSHA(part, format)
+		writes = append(writes, githubWrite{g.at(partName(len(writes))), sha, part})
+		list.Parts = append(list.Parts, githubPartRef{sha, int64(len(part))})
+	}
+	manifest, err := json.Marshal(list)
+	if err != nil {
+		return nil, err
+	}
+	return append(writes, githubWrite{g.at(name), gitBlobSHA(manifest, format), manifest}), nil
 }
 
 // githubJSON sends in as JSON and decodes a 2xx reply into out. Any other
@@ -516,7 +521,7 @@ func (g *github) githubJSON(ctx context.Context, method, apiPath string, in, out
 // head that moved after it was read. Parts the file at the head lists and
 // writes no longer has are removed with it. sent holds the blobs already
 // uploaded, across retries.
-func (g *github) gitCommit(ctx context.Context, name string, writes []githubWrite, sha string, sent map[string]bool) (version, error) {
+func (g *github) gitCommit(ctx context.Context, name string, data []byte, sha string, remove bool, sent map[string]bool) (version, error) {
 	var ref struct {
 		Object struct {
 			SHA string `json:"sha"`
@@ -531,12 +536,23 @@ func (g *github) gitCommit(ctx context.Context, name string, writes []githubWrit
 	if head == "" {
 		return version{}, errors.New("GitHub did not return the branch's head commit")
 	}
+	format := githubObjectHash(head)
+	if format == 0 {
+		return version{}, errors.New("GitHub returned an invalid or unsupported head commit ID")
+	}
 	c, err := g.contentAt(ctx, name, head)
 	if err != nil {
 		return version{}, err
 	}
 	if c != nil && c.SHA != sha || c == nil && sha != "" {
 		return version{}, errChanged
+	}
+	var writes []githubWrite
+	if !remove {
+		writes, err = g.gitWrites(name, data, format)
+		if err != nil {
+			return version{}, err
+		}
 	}
 	// The parts the file at the head lists. A list that doesn't read
 	// leaves its parts where they are: removing only what is known to be
@@ -641,11 +657,27 @@ func (g *github) gitCommit(ctx context.Context, name string, writes []githubWrit
 
 // gitBlobSHA is the SHA git names a blob holding b by: the version GitHub
 // reports for the file.
-func gitBlobSHA(b []byte) string {
-	h := sha1.New()
+func gitBlobSHA(b []byte, format crypto.Hash) string {
+	h := format.New()
 	fmt.Fprintf(h, "blob %d\x00", len(b))
 	h.Write(b)
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+func githubObjectHash(id string) crypto.Hash {
+	var format crypto.Hash
+	switch len(id) {
+	case 40:
+		format = crypto.SHA1
+	case 64:
+		format = crypto.SHA256
+	default:
+		return 0
+	}
+	if _, err := hex.DecodeString(id); err != nil {
+		return 0
+	}
+	return format
 }
 
 // initialize gives an empty repository its first commit, a short note in

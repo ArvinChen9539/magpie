@@ -320,7 +320,7 @@ func (h *slowGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == base:
 		send(http.StatusOK, map[string]any{"default_branch": "main", "private": true})
 	case strings.HasSuffix(r.URL.Path, "/git/ref/heads/main"):
-		send(http.StatusOK, map[string]any{"object": map[string]string{"type": "commit", "sha": "c1"}})
+		send(http.StatusOK, map[string]any{"object": map[string]string{"type": "commit", "sha": strings.Repeat("c", 40)}})
 	case strings.Contains(r.URL.Path, "/contents/"):
 		send(http.StatusNotFound, map[string]string{"message": "Not Found"})
 	case r.URL.Path == base+"/git/blobs" && r.Method == http.MethodPost:
@@ -344,7 +344,7 @@ func (h *slowGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			send(http.StatusUnprocessableEntity, map[string]string{"message": "Invalid blob"})
 			return
 		}
-		send(http.StatusCreated, map[string]string{"sha": gitBlobSHA(b)})
+		send(http.StatusCreated, map[string]string{"sha": githubSHA(b)})
 	case strings.Contains(r.URL.Path, "/git/commits/"):
 		send(http.StatusOK, map[string]any{"tree": map[string]string{"sha": "t1"}})
 	case r.URL.Path == base+"/git/trees" && r.Method == http.MethodPost:

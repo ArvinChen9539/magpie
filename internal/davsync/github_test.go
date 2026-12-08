@@ -3,6 +3,7 @@ package davsync
 import (
 	"context"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -34,6 +35,7 @@ type githubFixture struct {
 	initialBranch string
 	defaultBranch string
 	public        bool
+	sha256        bool
 	// The Git Data API's objects: a branch's head, blobs by SHA, trees
 	// made on a base tree, and commits with their tree and parent.
 	heads   map[string]string
@@ -96,7 +98,7 @@ func (f *githubFixture) head(branch string) string {
 // or another computer's commit set up by a test).
 func (f *githubFixture) advance(branch string) {
 	f.made++
-	sha := fmt.Sprintf("%040x", f.made)
+	sha := f.objectID()
 	f.commits[sha] = fixtureCommit{tree: "tree-" + sha, parent: f.heads[branch]}
 	f.heads[branch] = sha
 }
@@ -136,6 +138,21 @@ func githubSHA(b []byte) string {
 	fmt.Fprintf(h, "blob %d\x00", len(b))
 	h.Write(b)
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (f *githubFixture) blobID(data []byte) string {
+	if f.sha256 {
+		sum := sha256.Sum256(append(fmt.Appendf(nil, "blob %d\x00", len(data)), data...))
+		return hex.EncodeToString(sum[:])
+	}
+	return githubSHA(data)
+}
+
+func (f *githubFixture) objectID() string {
+	if f.sha256 {
+		return fmt.Sprintf("%064x", f.made)
+	}
+	return fmt.Sprintf("%040x", f.made)
 }
 
 func newGithubFixture(t *testing.T) *githubFixture {
@@ -203,7 +220,7 @@ func (f *githubFixture) serve(w http.ResponseWriter, r *http.Request) {
 		// later commit no longer holds too.
 		b, ok := f.blobs[sha]
 		for _, o := range f.objects {
-			if !ok && githubSHA(o) == sha {
+			if !ok && f.blobID(o) == sha {
 				b, ok = o, true
 			}
 		}
@@ -231,7 +248,7 @@ func (f *githubFixture) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		b, ok := f.objects[branch+"|"+path]
 		if ok {
-			c := githubContent{Type: "file", SHA: githubSHA(b), Size: int64(len(b)), Encoding: "base64", Content: base64.StdEncoding.EncodeToString(b)}
+			c := githubContent{Type: "file", SHA: f.blobID(b), Size: int64(len(b)), Encoding: "base64", Content: base64.StdEncoding.EncodeToString(b)}
 			if len(b) > 1<<20 {
 				c.Encoding, c.Content = "none", ""
 			}
@@ -241,7 +258,7 @@ func (f *githubFixture) serve(w http.ResponseWriter, r *http.Request) {
 		var entries []githubContent
 		for key, b := range f.objects {
 			if name, ok := strings.CutPrefix(key, branch+"|"+path+"/"); ok && !strings.Contains(name, "/") {
-				entries = append(entries, githubContent{Type: "file", Name: name, SHA: githubSHA(b), Size: int64(len(b))})
+				entries = append(entries, githubContent{Type: "file", Name: name, SHA: f.blobID(b), Size: int64(len(b))})
 			}
 		}
 		if len(entries) > 0 {
@@ -270,7 +287,7 @@ func (f *githubFixture) serve(w http.ResponseWriter, r *http.Request) {
 		fail(422, "Invalid request.\n\n\"sha\" wasn't supplied.")
 		return
 	}
-	if exists && in.SHA != githubSHA(old) || !exists && in.SHA != "" {
+	if exists && in.SHA != f.blobID(old) || !exists && in.SHA != "" {
 		fail(409, "the SHA does not match")
 		return
 	}
@@ -301,7 +318,7 @@ func (f *githubFixture) serve(w http.ResponseWriter, r *http.Request) {
 	if !exists {
 		status = http.StatusCreated
 	}
-	send(status, map[string]any{"content": githubContent{Type: "file", SHA: githubSHA(b), Size: int64(len(b))}})
+	send(status, map[string]any{"content": githubContent{Type: "file", SHA: f.blobID(b), Size: int64(len(b))}})
 }
 
 // serveGit answers the Git Data API as GitHub does: blobs, trees on a base
@@ -329,8 +346,9 @@ func (f *githubFixture) serveGit(w http.ResponseWriter, r *http.Request, base st
 			return true
 		}
 		f.biggestBlob = max(f.biggestBlob, len(b))
-		f.blobs[githubSHA(b)] = b
-		send(201, map[string]string{"sha": githubSHA(b)})
+		sha := f.blobID(b)
+		f.blobs[sha] = b
+		send(201, map[string]string{"sha": sha})
 	case strings.HasPrefix(rest, "commits/") && r.Method == http.MethodGet:
 		c, ok := f.commits[strings.TrimPrefix(rest, "commits/")]
 		if !ok {
@@ -364,7 +382,7 @@ func (f *githubFixture) serveGit(w http.ResponseWriter, r *http.Request, base st
 			}{e.Path, e.SHA})
 		}
 		f.made++
-		sha := fmt.Sprintf("%040x", f.made)
+		sha := f.objectID()
 		f.trees[sha] = t
 		send(201, map[string]string{"sha": sha})
 	case rest == "commits" && r.Method == http.MethodPost:
@@ -380,7 +398,7 @@ func (f *githubFixture) serveGit(w http.ResponseWriter, r *http.Request, base st
 			return true
 		}
 		f.made++
-		sha := fmt.Sprintf("%040x", f.made)
+		sha := f.objectID()
 		f.commits[sha] = fixtureCommit{tree: in.Tree, parent: in.Parents[0]}
 		send(201, map[string]string{"sha": sha})
 	case strings.HasPrefix(rest, "refs/heads/") && r.Method == http.MethodPatch:
