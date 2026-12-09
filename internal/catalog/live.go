@@ -1135,6 +1135,14 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 		if !drawer && !films && !decision && serves == "" && headers["X-Magpie-Drawers"] == "" && !textModel(md) {
 			continue
 		}
+		if r.Owner == "llamacpp" {
+			if _, explicitImage := r.SupportsImages.(bool); ins == nil && !explicitImage {
+				ins = Kinds(r.Architecture.InputModalities)
+			}
+			if outs == nil {
+				outs = Kinds(r.Architecture.OutputModalities)
+			}
+		}
 		name, plain := r.DisplayName, ""
 		// OpenRouter's "Anthropic: Claude …" is a vendor-prefixed name;
 		// leave it to the catalog rather than changing every display name.
@@ -1164,6 +1172,13 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 			m.Context = int(n)
 		} else if n, ok := r.Window.(float64); vercel && ok && n > 0 {
 			m.Context = int(n) // Vercel's context_window
+		} else if r.Owner == "llamacpp" && len(r.Meta) != 0 {
+			var meta struct {
+				Context int `json:"n_ctx"`
+			}
+			if json.Unmarshal(r.Meta, &meta) == nil && meta.Context > 0 {
+				m.Context = meta.Context
+			}
 		}
 		if n, ok := r.Output.(float64); ok && n > 0 {
 			m.Output = int(n)
@@ -1271,9 +1286,12 @@ func (m *liveModalities) UnmarshalJSON(data []byte) error {
 }
 
 type liveModel struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	DisplayName string `json:"display_name"`
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	DisplayName  string          `json:"display_name"`
+	Owner        any             `json:"owned_by"`
+	Meta         json.RawMessage `json:"meta"`
+	Architecture liveModalities  `json:"architecture"`
 	// object ({"input":[…],"output":[…]} or Volcengine Ark's
 	// {"input_modalities":[…],"output_modalities":[…]}), or a flat string
 	// array (["text","image"]); any odd value mustn't lose the whole list
