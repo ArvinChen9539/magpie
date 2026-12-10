@@ -188,7 +188,7 @@ func ctxAgents() []*agent.Agent {
 		if _, ok := ctxLanes[kind]; !ok || a.WSL != "" {
 			continue
 		}
-		if kind != "codex" && a.CLIMissing() {
+		if kind != "codex" && kind != "opencode" && a.CLIMissing() {
 			continue
 		}
 		if ctxBin(a) == "" && kind != "pi" {
@@ -216,7 +216,15 @@ func ctxBin(a *agent.Agent) string {
 		if bin := a.BinPath(); bin != "" {
 			return bin
 		}
-		return ctxCodexStoreBin()
+		if bin := ctxCodexStoreBin(); bin != "" {
+			return bin
+		}
+		return agent.CodexDesktopCacheBin()
+	case "opencode":
+		if bin := a.BinPath(); bin != "" {
+			return bin
+		}
+		return agent.OpenCodeDesktopStageBin()
 	case "omp":
 		return ompBin(ompPlace{a: a})
 	case "zcode":
@@ -630,6 +638,9 @@ func ctxOpenCodeOld(out string) bool {
 
 func ctxOpenCodeSet(a *agent.Agent, on bool) error {
 	bin := ctxBin(a)
+	if bin == "" {
+		return fmt.Errorf("%s isn't installed", a.Name)
+	}
 	if on {
 		out, err := ctxRun(bin, nil, "plugin", "add", ctxName)
 		if err != nil && ctxOpenCodeOld(out) {
