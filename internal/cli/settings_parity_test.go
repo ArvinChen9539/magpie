@@ -352,6 +352,7 @@ var notYet = map[string]string{
 	"POST /api/settings/plugin-option":           S2, // api.go
 	"POST /api/settings/port":                    S2, // api.go
 	"POST /api/settings/qoder-checkin":           S2, // api.go
+	"POST /api/settings/quota-every":             S2, // api.go
 	"POST /api/settings/quota-left":              S2, // api.go
 	"POST /api/settings/quota-reads":             S2, // api.go
 	"POST /api/settings/redact-actions":          S2, // api.go
@@ -360,8 +361,11 @@ var notYet = map[string]string{
 	"POST /api/settings/redact-rule":             S2, // api.go
 	"POST /api/settings/redact-rules":            S2, // api.go
 	"POST /api/settings/reveal":                  W,  // api.go
+	"POST /api/settings/open-window":             S2, // api.go: whether a plain open of magpie shows its window, General's Advanced
+	"POST /api/settings/group-tokens":            S2, // api.go: every routing group's Tokens row, hidden by its right-click Hide this line
 	"POST /api/settings/savings":                 S2, // api.go: what the routing groups saved, its small cards alone, turned off by their ×, and the Routing groups page's panel alone, by its Hide
 	"POST /api/settings/search-all":              S2, // api.go
+	"POST /api/settings/search-fetch":            S2, // api.go
 	"POST /api/settings/search-keys":             S2, // api.go
 	"POST /api/settings/search-quota":            S2, // api.go
 	"POST /api/settings/text-size":               W,  // api.go
@@ -522,6 +526,7 @@ var notYet = map[string]string{
 	"POST /api/nav/fold":                         W,  // pluginpage.go: a sidebar group folded under its heading
 	"POST /api/plugin-pages/options":             W,  // pluginpage.go
 	"POST /api/plugin-pages/read":                W,  // pluginpage.go
+	"POST /api/plugin-pages/framed":              W,  // pageframed.go: whether a page's service keeps the desktop window out of its frame
 	"GET /api/plugins/agents":                    P,  // plugins.go
 	"GET /api/plugins/changes":                   P,  // plugins.go: each version's notes (plugins#1736)
 	"GET /api/plugins/git":                       P,  // plugins.go
