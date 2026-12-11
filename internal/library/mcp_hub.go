@@ -54,6 +54,7 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/mcpauth"
+	"github.com/yetone/magpie/internal/proc"
 )
 
 func init() { gateway.MCPHub = theHub{} }
@@ -83,11 +84,10 @@ func SetMCPHub(on bool) (*Result, error) {
 const HubDirect = "direct"
 
 // inHub is whether the hub gives s to agent id: every server but one the
-// user keeps direct (Server.Hub), and magpie's own image server to an
-// agent in WSL, which is given it run in its distro (mcpFile.side) for the
-// paths it saves to be the agent's.
+// user keeps direct (Server.Hub), and Image, Artifacts and Vision for an agent
+// in WSL, which run through interop with its distro's paths (mcpFile.side).
 func inHub(s *Server, id string) bool {
-	return s.Hub != HubDirect && (!isSelf(s) || !strings.Contains(id, "@wsl:"))
+	return s.Hub != HubDirect && (!usesWSLPaths(s) || !strings.Contains(id, "@wsl:"))
 }
 
 // ServerHub shares a server through the hub, or keeps it each agent's own
@@ -380,9 +380,15 @@ func (theHub) Servers(agentID string) []gateway.HubServer {
 	// from this Library's own servers (twinTools): its instructions name
 	// only what it adds
 	own := ownPrefixes(ss, nil, direct)
+	dead := map[string]bool{}
+	if slices.ContainsFunc(ss, func(s *Server) bool { return s.Bridge != "" }) {
+		for i, s := range ss {
+			out[i].Tools = slices.DeleteFunc(out[i].Tools, func(t gateway.HubToolNote) bool { return deadOwn(s, t.Name, dead) })
+		}
+	}
 	for i := range out {
 		if out[i].Bridge && len(own) > 0 {
-			out[i].Tools = slices.DeleteFunc(out[i].Tools, func(t gateway.HubToolNote) bool { return twinTool(t.Name, own) })
+			out[i].Tools = slices.DeleteFunc(out[i].Tools, func(t gateway.HubToolNote) bool { return twinTool(t.Name, own) && !dead[t.Name] })
 		}
 	}
 	return out
@@ -504,10 +510,18 @@ func (theHub) Tools(ctx context.Context, agentID string) []gateway.HubTool {
 	}
 	wg.Wait()
 	own := ownPrefixes(ss, listed, direct)
+	// one of magpie's own tools that can only say how to set it up gives
+	// way to a Remote magpie's router that listed beside it (deadOwn)
+	dead := map[string]bool{}
+	if slices.ContainsFunc(ss, func(s *Server) bool { return s.Bridge != "" && listed[slices.Index(ss, s)] }) {
+		for i, s := range ss {
+			lists[i] = slices.DeleteFunc(lists[i], func(t gateway.HubTool) bool { return deadOwn(s, t.Tool, dead) })
+		}
+	}
 	var out []gateway.HubTool
 	for i, l := range lists {
 		if ss[i].Bridge != "" && len(own) > 0 {
-			l = slices.DeleteFunc(l, func(t gateway.HubTool) bool { return twinTool(t.Tool, own) })
+			l = slices.DeleteFunc(l, func(t gateway.HubTool) bool { return twinTool(t.Tool, own) && !dead[t.Tool] })
 		}
 		out = append(out, l...)
 	}
@@ -774,6 +788,9 @@ func (b *backend) start(ready chan struct{}) {
 	b.conn, b.err, b.ready = c, err, nil
 	if c != nil {
 		b.says = c.said()
+		// it works now: the Library's "connection refused" from before
+		// is checked again, not shown on (李飞 on Discord)
+		forgetFailed(b.s.Name)
 	}
 	if h, ok := c.(*httpConn); ok && b.router {
 		go b.watch(h)
@@ -1330,8 +1347,13 @@ func dialStdio(s *Server, changed func()) (*streamConn, error) {
 		return nil, healthErr(*bad)
 	}
 	var exitErr error
-	exited := make(chan struct{})
-	go func() { exitErr = tree.Wait(); close(exited) }()
+	exited, read := make(chan struct{}), make(chan struct{})
+	before, grace := beforeServerRead, proc.OutputGrace
+	go func() {
+		exitErr = tree.Wait()
+		close(exited)
+		closeOut(stdout, read, grace)
+	}()
 	var wmu sync.Mutex
 	c := &streamConn{}
 	c.send = func(_ context.Context, b []byte) error {
@@ -1355,11 +1377,13 @@ func dialStdio(s *Server, changed func()) (*streamConn, error) {
 		stop()
 	}
 	go func() {
+		before(exited)
 		sc := bufio.NewScanner(stdout)
 		sc.Buffer(make([]byte, 64*1024), 16<<20)
 		for sc.Scan() {
 			c.read(sc.Bytes(), changed)
 		}
+		close(read)
 		// its output ended: it is ending, and says why once it has
 		select {
 		case <-exited:

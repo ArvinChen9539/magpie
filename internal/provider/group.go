@@ -218,6 +218,15 @@ type Group struct {
 	// last: a request still asking group/<old> is routed to it, until a
 	// group takes that id for its own (xinvxueyuan on Discord).
 	Former []string `json:"former,omitempty"`
+	// ListedAs is the id agents are given for it in place of its own
+	// (煮酒 on Discord, as a model's "Listed as" is): group/GLM-5.3-Flash
+	// for the group glm-5.3-flash, whose id is lowercase. The catalog,
+	// /v1/models and the lists written into agents name it so
+	// (Group.Ref); a request for group/<listed>, in any case, is the
+	// group's (CanonicalRef), and group/<id> stays it too. Empty: listed
+	// by its id. Never another group's id, former id or listed name, nor
+	// a found group's (cleanListedAs).
+	ListedAs string `json:"listedAs,omitempty"`
 	// Match are patterns its models are found by as well (#766): a glob
 	// over the "provider/model" id with * in it ("openrouter/*:free"), or
 	// a regular expression after "re:". Kept apart from Members, so the
@@ -237,6 +246,14 @@ type Group struct {
 	Placed   []string `json:"placed,omitempty"`
 	Routing  string   `json:"routing,omitempty"`  // as Provider.Routing, over all the members' keys and accounts; or Manual
 	Affinity string   `json:"affinity,omitempty"` // as Provider.Affinity
+	// NoReroute is, under Stays: Strict, that a conversation whose key or
+	// account is gone (switched off, removed, taken out of the group, or,
+	// for a member that pins one account on another magpie by its own
+	// X-Magpie-Account header, pinned to another) is refused rather than
+	// routed anew: the agent is told to start a new conversation, which
+	// is routed as usual (Anifalak on Discord). Unset under any other
+	// Stays.
+	NoReroute bool `json:"noReroute,omitempty"`
 	// RoutedAt is when the user last changed Routing (SaveGroup): a
 	// conversation the group last answered before it is routed the new
 	// way at its next turn under Stays: Auto, whatever its old member
@@ -1235,7 +1252,15 @@ func foundFrom(entries, idle []Entry) []Entry {
 	for _, e := range entries {
 		have[e.ID] = true
 	}
-	idle = slices.DeleteFunc(slices.Clone(idle), func(e Entry) bool { return have[e.ID] })
+	// idle's models entries lacks, in a list of their own only when there
+	// are any: most often there are none
+	var lack []Entry
+	for _, e := range idle {
+		if !have[e.ID] {
+			lack = append(lack, e)
+		}
+	}
+	idle = lack
 	if len(idle) == 0 {
 		return entries
 	}
@@ -1249,7 +1274,7 @@ func foundFrom(entries, idle []Entry) []Entry {
 		}
 		return len(at)
 	}
-	out := append(slices.Clone(entries), idle...)
+	out := append(append(make([]Entry, 0, len(entries)+len(idle)), entries...), idle...)
 	slices.SortStableFunc(out, func(a, b Entry) int { return cmp.Compare(pos(a), pos(b)) })
 	return out
 }
@@ -1491,13 +1516,48 @@ func FallbackModels(p Provider) []Member {
 // (gateway's namedProvider, Anotiaww on X).
 func GroupsAfter(id string) []string {
 	var out []string
+	EachGroupAfter(id, func(gid string, _ []Member) { out = append(out, gid) })
+	return out
+}
+
+// GroupProviders is a group GroupsAfter has, and the provider of each of
+// its members, in the members' order.
+type GroupProviders struct {
+	ID        string
+	Providers []string
+}
+
+// GroupsAfterProviders is EachGroupAfter's groups for id with their
+// members' providers, kept across requests while the files stay the same
+// (keptOf, a minute at most), as GroupHasNative is. A masked request's
+// route wants only these ids, and finding every member of each group
+// (each a whole Provider) was ~60 KB of every request to a model in
+// groups of 20 members between them. Shared: only for reading.
+func GroupsAfterProviders(id string) []GroupProviders {
+	return keptOf("groups after providers "+id, func() []GroupProviders {
+		var out []GroupProviders
+		EachGroupAfter(id, func(gid string, ms []Member) {
+			ps := make([]string, len(ms))
+			for i, m := range ms {
+				ps[i] = m.Provider.ID
+			}
+			out = append(out, GroupProviders{gid, ps})
+		})
+		return out
+	})
+}
+
+// EachGroupAfter calls each with every group GroupsAfter has for id, in
+// its order, and the members FallbackGroup found it: a caller that wants
+// the members too asked FallbackGroup for each group a second time, a
+// whole walk of its members on every request.
+func EachGroupAfter(id string, each func(gid string, ms []Member)) {
 	for _, gid := range MemberGroups()[id] {
 		g, ms, ok := FallbackGroup(gid)
 		if ok && !g.Auto && slices.ContainsFunc(ms, func(m Member) bool { return m.Provider.ID+"/"+m.Model != id }) {
-			out = append(out, gid)
+			each(gid, ms)
 		}
 	}
-	return out
 }
 
 // GroupFor is the group a model's id without a provider in it names, as
@@ -1522,6 +1582,10 @@ func groupForIn(all []Group, id string) (string, bool) {
 		if g, ok := groupOf(all, gid); ok {
 			return GroupPrefix + g.ID, true
 		}
+	}
+	// the name the user listed a group as (Group.ListedAs)
+	if gid, ok := listedIn(all, id); ok {
+		return gid, true
 	}
 	return groupNamed(all, id)
 }
@@ -2397,12 +2461,28 @@ func saveGroup(g Group, whole bool) error {
 			if g.RoutedAt = f.Groups[i].RoutedAt; g.Routing != f.Groups[i].Routing {
 				g.RoutedAt = time.Now().UTC()
 			}
+			was := f.Groups[i].ListedAs
 			f.Groups[i] = g
-			return store(f)
+			if err := store(f); err != nil {
+				return err
+			}
+			return relistGroupPicks(g.ID, was, g.ListedAs)
 		}
 	}
 	f.Groups = append(f.Groups, g)
 	return store(f)
+}
+
+// relistGroupPicks moves what each agent's list says of group id from the
+// id it was listed by onto the one it is listed by now (Group.ListedAs),
+// as a rename does (renameGroupPicks): the lists name a group by its
+// catalog id, which its listed name is.
+func relistGroupPicks(id, was, now string) error {
+	from, to := ListedRef(id, was), ListedRef(id, now)
+	if from == to {
+		return nil
+	}
+	return renameGroupPicks(id, []string{GroupPrefix + id, from}, to)
 }
 
 // CheckGroup is g as SaveGroup would keep it, or the error SaveGroup
@@ -2433,6 +2513,16 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 	}
 	if g.Name == "" {
 		g.Name = g.ID
+	}
+	// the id agents are given for it: no other group's, and none that
+	// another group is listed as
+	if err := listedTaken(g.ID, f.Groups); err != nil {
+		return Group{}, err
+	}
+	if l, err := cleanListedAs(g, f.Groups); err != nil {
+		return Group{}, err
+	} else {
+		g.ListedAs = l
 	}
 	g.Note = CleanNote(g.Note)
 	g.FirstToken = max(g.FirstToken, FirstTokenWait)
@@ -2553,6 +2643,9 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 	}
 	if !slices.Contains(Affinities, g.Affinity) {
 		g.Affinity = ""
+	}
+	if g.Affinity != AffinityStrict {
+		g.NoReroute = false
 	}
 	if g.Pick = strings.TrimPrefix(strings.TrimSpace(g.Pick), "magpie/"); g.Pick != "" {
 		g.Pick = cleanMember(entries, g.Pick)
@@ -3023,11 +3116,17 @@ func RenameGroup(from, to string) error {
 		slices.ContainsFunc(f.Groups, func(o Group) bool { return o.ID == to }) {
 		return fmt.Errorf("there is a group %q already", to)
 	}
+	if err := listedTaken(to, slices.DeleteFunc(slices.Clone(f.Groups), func(o Group) bool { return o.ID == from })); err != nil {
+		return err
+	}
 	found := slices.ContainsFunc(foundGroups(providerEntries()), func(o Group) bool { return o.ID == from })
 	// what agents' lists know it by before: a found group's auto/<model>
 	// too, which the renamed group no longer answers to
 	refs := groupRefs(g)
 	g.ID, g.Auto, g.Hidden = to, false, false
+	if g.ListedAs == to {
+		g.ListedAs = "" // listed by its id now
+	}
 	g.Former = append(slices.DeleteFunc(slices.Clone(g.Former), func(id string) bool { return id == from || id == to }), from)
 	f.Groups = slices.DeleteFunc(f.Groups, func(o Group) bool { return o.ID == from })
 	dropFormer(f.Groups, to)
@@ -3093,7 +3192,9 @@ func RenameGroup(from, to string) error {
 	if err := store(f); err != nil {
 		return err
 	}
-	return renameGroupPicks(from, refs, now)
+	// the lists name it as the catalog does: by its listed name, which
+	// stays the group's, or else its new id
+	return renameGroupPicks(from, refs, ListedRef(to, g.ListedAs))
 }
 
 // groupRefs are the refs an agent's list names g by: group/<id>, and a

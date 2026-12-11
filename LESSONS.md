@@ -225,6 +225,21 @@ for each pair of entry kinds; never try one entry on the other's text.**
   not use. When containment can't be shown, refuse it.
 - Seen 1× (2026-11-11).
 
+**A parser of text anyone can submit is timed on hostile shapes before
+it ships: long runs, deep nesting and openers never closed.**
+- 690a9a0fe3 (12-10) drew shared rules and instructions with a new
+  site/md.js on every view of usemagpie.ai's /i/ and /r/ pages, and in
+  the app through pluginmd.js. Its tests were ordinary markdown. "# a"
+  then 30K spaces ran past 2 minutes in the heading's regex, 100K ">"
+  overflowed the stack, and 50K "![" took 3.8s, so one share could hold
+  the Worker's CPU on each view and freeze the app's window. a0ee1b3f45
+  bounded it 45 minutes later.
+- Before it lands, time each pattern and each recursion on its largest
+  input built to backtrack: a run of the character after a lazy group,
+  an opener repeated with no closer, nesting as deep as the size limit
+  allows. Keep a test that fails over a time bar.
+- Seen 1× (2026-12-10).
+
 **A security gap a doc names is an open bug, not a description.**
 - docs/subsystems/gateway-routing.md said "There is no `Host` check, so a
   page whose own name resolves to 127.0.0.1 (DNS rebinding) counts as
@@ -537,7 +552,12 @@ setting, and TestEveryAgentInLibrary (internal/library) every agent.
   check now also runs where agents are added: internal/agent's
   TestEveryAgentNamedForTheLibrary fails on an agent that targetOf's
   cases and noLibrary both leave unnamed.
-- Seen 3× (2026-11-11, 2026-11-15, 2026-11-17).
+- 12-09: 7e9e7d515a and 7ba8026897 added two QuotaSpan fields, ran
+  chosen internal/provider tests by name, and left that package's own
+  TestQuotaSpanCarriesEveryWindowField red on CI (#9617). Both bodies
+  carry the same run record word for word.
+- Seen 4× (2026-11-11, 2026-11-15, 2026-11-17, 2026-12-09). The rule is
+  acceptance criterion 3 in the code standards ("Run `./...`").
 
 **A byte-for-byte check of a stream allows what the protocol allows,
 and its failure message counts against what it compared.**
@@ -569,6 +589,21 @@ and its failure message counts against what it compared.**
 **An edit to a file a cache is keyed by costs every user a rebuild** is
 in the code standards since 12-08. See
 [Moved to the code standards](#moved-to-the-code-standards).
+
+**Bytes shared without a copy keep a check that runs in every test.**
+- 9fcc45b9e2 (12-09) made Recent calls hold the request body through
+  unsafe.String instead of a copy, which is right only while nothing
+  writes the bytes after. Its probe ran on chosen test groups and was
+  dropped with the guard test, "since no break of these could make it
+  red". The pooled buffers in the same commit kept theirs:
+  passbuf.go fills a returned buffer with 0xA5 whenever
+  testing.Testing().
+- The review ran the dropped probe over the whole gateway suite on
+  mote: 15,754 shared bodies, none changed. That holds today, and
+  nothing will say so when a later change writes into a body.
+- Keep the probe in the tree behind testing.Testing() (keep a copy,
+  compare at TestMain's end), so every later run checks it.
+- Seen 1× (2026-12-09).
 
 **A full run gives the slow packages room.** `go test ./...` at the default
 10m timeout times out in internal/gateway (#2108), and under load in
@@ -606,25 +641,6 @@ back every line after it, and the log moves in bursts.
   a test binary's pipes once the binary exits, so a lingering child
   can't explain a silence.
 - Seen 1× (2026-11-15).
-
-**A new GUI test file runs the guard tests that read every GUI file.**
-- 265217bf4, a10ac7bb0 and e5c0c23de (11-18) each added a test file
-  with `page.setDefaultTimeout(5000)` and no 60s navigation timeout, and
-  ran only their own file. nav-timeout.test.cjs (#4787's guard) failed
-  CI's cli job from cf20df721 for ~2h until 2acc2660e.
-- 12-02: 40f1d7728 (focus-ring-room) and 62ccc5d52 (font-weight-follows)
-  did it again with a 10s default; the cli job was red from da9782739
-  until 9ce54e4d8. Both were pushed with the whole GUI suite still
-  queued or running, and nav-timeout, which takes under a second, was
-  not among the files they ran.
-- Later on 12-02, a third time: 922882660 (modal-centred-resize) ran
-  78 GUI tests and the 24 files that resize a dialog, but not
-  nav-timeout. The cli job was red from 2e5267ae6 until a771504c9.
-  Three files in one day means the rule in this file is not holding;
-  a GUI run that leaves out these guards should be refused.
-- Run `node --test internal/gui/tests/nav-timeout.test.cjs` and the
-  other whole-folder guards with any new file there.
-- Seen 2× (2026-11-18, 2026-12-02).
 
 **A new test, a ported one too, runs with -count on every OS it can
 fail on before it lands.**
@@ -679,7 +695,14 @@ that system's code the day before the red first came.
   0 off. 0522bf84f dropped the flag.
 - A system flag that watches more than it needs is a cost: WatchRoot's
   one job (word of a root renamed) is an os.SameFile on the next Watch.
-- Seen 1× (2026-11-16).
+- 12-10: 3273233ae5's new TestWatchOpensOnlyWhatItFollows counted
+  descriptors with os.ReadDir("/dev/fd") and passed on mote (macOS 27).
+  CI runs macOS 26, where a kqueue's /dev/fd entry can't be lstat'd, so
+  it was red on the next two main runs. A 15-line probe on HQ (macOS
+  26.2) showed it at once; fc5470a032 counts names only. A test that
+  reads a system folder (/dev/fd, /proc, devfs) is tried on CI's OS
+  version before it lands, or names that version as not tried.
+- Seen 2× (2026-11-16, 2026-12-10).
 
 **A CI cache change is judged on the second run after it, by its
 post step, not on the first run's save.**
@@ -888,6 +911,34 @@ too.**
 
 ## Concurrency and tests
 
+**A check that reads a value and then how much of the work that value
+holds reads both under the lock that moves them.**
+- The near-cap check read an account's usage, then how many turns that
+  reading held (lanes.inReading). A turn near the cap read the usage
+  again and raised that count outside the check's lock. Another
+  session's check, landing between its two reads, paired 80% with the
+  7 turns that only 88% held. It saw room that wasn't there and let an
+  eighth four-point turn in, to 92% of a 90% cap. That is #9237 at /6,
+  three days after e4f8532fcc fixed /3 of the same test by another
+  route. The trace caught the torn pair at once; logging by hand hid
+  it, and so did fresh processes. readTold now counts under the check.
+- The first test for the fix slowed the usage read to widen the gap.
+  It stayed green with the lock taken out by hand, so it guarded
+  nothing. The test that stayed holds the check after it has read the
+  usage, and is red at once without the lock.
+- When a fix closes a flake, ask what other interleaving reaches the same
+  wrong pair before closing the issue.
+- The same day, the other side of it: a reset is a write to what reads
+  see. sessions.Reset cleared most of its caches under their own locks
+  before it took mu. Turning gateway mode off forgets twice, the second
+  time late from ownTurned's goroutine, and that Reset landed inside the
+  next listing and emptied the folders it read. The Sessions page then
+  listed none of this computer's sessions (#7064's line 237, CI run
+  48393898412). Reset now takes storeMu, as Delete and the moves do
+  (5afa59eee0). A reset or forget takes the lock its readers take, not
+  only the one its own fields have.
+- Seen 1× (2026-12-10).
+
 **Randomness added to a timing decision is a variable a test can set, and
 the tests run each order it can pick.**
 - 1e01bcfa52 (12-07) spread each overload rest ±20% at random, so two
@@ -905,6 +956,28 @@ the tests run each order it can pick.**
   produce, and test each one with the randomness set by the test.
   -count=N on a random path only shows that a common outcome passed.
 - Seen 1× (2026-12-07).
+
+**A test leaves process-wide state as it found it, and a red that comes
+only in a shuffled whole-package run is found by that run's seed.**
+- CI's provider run (-shuffle, -count=2) went red on three tests from
+  one seed, each on origin/main too (12-09). All three were state an
+  earlier test left: ForgetCopilotForTest reset every Copilot cache but
+  copilotRefusals, so a 401 for signIn's shared gho_x signed the next
+  Copilot test out for five minutes (7f393fe295; five tests red under
+  -shuffle 4 and 5). TestNoteCodexCreditsKeepsThem wrote settings into
+  the package's HOME, and its own second round read them back
+  (e7d8da17b1). TestCodexSubagentModelsKept measured a path
+  that copies os.Environ, whose slots grow with every t.Setenv the
+  binary has run (8e35643da8, #5435).
+- A reset helper names every cache of the thing it resets. A test that
+  writes settings or files gets its own HOME (ownHome), not isolate
+  alone. An allocation or timing bound measures only what it is about:
+  subtract a shared path whose cost grows with the run's history.
+- Reproduce with CI's seed on the whole package
+  (`-shuffle=<seed> -count=2`), then narrow it with `-run` and a few
+  seeds. A diagnostic before a fix: the stamp printed unchanged showed
+  nothing was rebuilt, which ruled out the first guess.
+- Seen 1× (2026-12-09).
 
 **A wait for work a test leaves running reaches every package that
 starts that work.**
@@ -977,6 +1050,14 @@ Two habits from them:
   timeout panic is not a hang until its stacks show one.
 - Reproduce a timing flake by injecting the delay, not by rerunning until
   it fails (0f8e4ebc, 229ce19a, 9e35eef3).
+- A `-race` run of a package is also shuffled (`-shuffle=on`), and a
+  timer a test arms is stopped by the test, not only forgotten. 12-10:
+  maskrec's checked tests flushed by hand, flushChecked forgot the
+  timer Checked armed without stopping it, and it fired five seconds
+  later in another test's sandbox, or between two in the real config
+  folder. 35ef0196f7 ran `-race -count=3` unshuffled and passed; the
+  shuffled run was red at once (716d9597f6). CI races only gateway
+  and redact, so a race elsewhere shows only when someone looks.
 - Wait for the state, or count what the test is about, never a duration.
   On 10-14 five tests went red on CI for a fixed wait:
   TestClaudeRunEndsAfterStructuredOutput (c4c3cafa2),
@@ -1013,7 +1094,15 @@ starts, not after the call that started it returns.**
 - For each field a goroutine reads, ask which goroutine writes it and
   whether the reader can run first. "Green 30 of 30 locally" is no
   answer; inject the delay.
-- Seen 1× (2026-11-17).
+- 12-11: b69d71ccb2's TestInstalledAppNamesItsCalls set the package's
+  appOfPid hook after processServer had started its server. The
+  request came from curl, another process, so nothing in Go ordered
+  the write before the handler's read. -race saw it only when the two
+  goroutines shared no lock in between: green on b69d71ccb2's own run,
+  red on the next one's (61933dfb62), 1 of 30 on mote. 83fbe2d7e5
+  hands the lookup to the helper, which sets it before Start. A server
+  or a process in another binary is a reader that has already started.
+- Seen 2× (2026-11-17, 2026-12-11).
 
 **A helper that gives a test a new HOME also stops what an earlier test
 started under the old one.**
@@ -1253,6 +1342,69 @@ test that reaches it, not only the new feature's own.**
 - Grep the tests that walk All() when an agent gains a lookup, and run
   them where the binary isn't (mote has no opencode).
 - Seen 1× (2026-12-04).
+
+**An allocation budget runs once under -race before it lands, and a run
+promised for after the push is not a run.**
+- 3ae84cf1f6 (12-09) added TestSticksWrittenAConversationAtATime with a
+  2 MB budget. Under -race sync.Pool drops a quarter of what is put back,
+  so json.Encoder's state is made afresh and the write takes 2.6 MB on
+  every run. Its own CI run was cancelled by the next push, and the
+  "full gateway package runs on mote after the push" never came back
+  with a result. The race job was red at 2f1cc94532 until the budget
+  was gated on raceOn, as TestMarshalBodyAllocatesTwoBodies already was.
+- A test that counts bytes or allocations runs with -race once. Anything
+  that goes through a sync.Pool is checked only where raceOn is false.
+- fd9ea28470 (12-09, the plugin request body) said the full gateway
+  package and suite would run after the push, "the result goes on the
+  release". v0.1.5973's notes carry no run, and its own CI run was
+  cancelled by the next push; it was first run whole by 5c0eff209d's
+  CI, green by luck. Run it before the push, or write "not run".
+- Two hours after this lesson was written, ba0ab5f203 and 930558481f
+  added TestChatPromptSizesCopyNoTexts and
+  TestResponsesPromptSizesCopyNoTexts, TotalAlloc budgets of 3/4 the
+  body, with no pool in the path. Under -race the window took 2.2 to
+  2.9 MB against 0.4 and 0.9 (5 of 5 red alone on WSL), and the race
+  job was red at 930558481f until d7db4d6c9d. Neither body ran -race.
+  The cause is not only a pool: -race allocates for itself, so every
+  byte or allocation count needs its one -race run.
+- The same day, a third time: 948db44e76 read request bodies into pooled
+  chunks and added TestRequestBodyChunksCopiedOnce, a budget that needs
+  the pool warm, with no -race run; it was red in the race job. Its
+  body also said "the existing readSized tests pass unchanged" from a
+  `-run` subset on WSL. On CI the pool was empty after a shard's
+  earlier GCs, and TestRequestBodyNotCopiedForItsLastBytes went red on
+  all three gateway jobs (8.59 MB against 8.52). Every push for ~50
+  minutes went out on that red until 1c61ae20fa.
+- A budget whose number depends on a pool or cache holds with it empty,
+  or warms it inside the test. Check it with the pool empty, not only
+  in the order one `-run` happens to give.
+- 12-10: 9430d7a180 added TestDrawersCopyTheListOnce, a TotalAlloc
+  budget of two lists, run on Windows and mote without -race. Under
+  -race Drawers took 138768 B against the plain run's 73232, past the
+  budget's 126400, 20 of 20 red on mote, and CI's Race step runs every
+  gateway test. 6ab44ac858 gates the budget on raceOn.
+- Done right on 12-11: TestRequestBodyChunksCopiedOnce went red again
+  in a loaded full gateway run (4.27 MB for a 2.1 MB body), because two
+  collections between fill and read emptied the pool. 9b5082f62f
+  counts the chunks the pool makes and subtracts them, so the budget
+  bounds the body's copies whatever the collector did. It also checks
+  pool reuse apart, with collections held. The red was reproduced by a
+  goroutine calling runtime.GC() in a loop, and three wrong copies were
+  put back by hand to show the new test goes red. Count what a budget
+  is about; don't raise it, and don't take the least of N.
+- Seen 2× (2026-12-09, 2026-12-10).
+
+**A deferred write keeps the destination it was armed for.**
+- redact's redact-sent save waits 5s on a timer and wrote wherever the
+  package-level path pointed when it fired. Each gateway test points it
+  at its own HOME, so an earlier test's timer wrote into a later test's
+  folder during its cleanup. That red was filed three times (#9474, #9485,
+  #9506, plus 920c7a474c's body) before aa395d6eaf (12-09) fixed it.
+  testenv.TempDir's goroutine dump had named the writer
+  (sentChanged.func1 -> FlushSent) on the first red.
+- A timer, a debounce or a background flush takes its path when it is
+  armed. When a global it reads changes, it is stopped or written first.
+- Seen 1× (2026-12-09).
 
 ## Red tests and releases
 
@@ -1747,7 +1899,14 @@ assets and the Latest mark are.**
 - Check `Formula/magpie.rb` on magpie-releases' main names the Latest
   version, and read a red release run's failed step even when the
   release itself is published.
-- Seen 1× (2026-12-06).
+- 12-10: #6156 (editor-hints, webkit, every language) was red from
+  cec267f902 (11-10) for a month, and was commented "still red" on
+  12-09. Taken, it took twenty minutes: macOS WebKit tabs past a
+  checkbox, and account-eye, panel-quota-refresh and six more files
+  already pressed Option+Tab there (1545d446ec). A new test that
+  presses Tab reuses the suite's own pattern for its engine, or it is
+  born red.
+- Seen 2× (2026-12-06, 2026-12-10).
 
 **A GUI suite with hundreds of known reds is not a baseline.** "The same
 files fail at base" passes any change while main carries that many.
@@ -1872,6 +2031,14 @@ standards since 10-18, widened to a worktree and its logs. See
 
 ## Moved to the code standards
 
+- **A new GUI test file runs the guards that read every GUI file**
+  (11-18, 12-02, 12-09). On 12-09 257285d337 (#8670) and be5f4dca76
+  (#9157) each added a routing test file with `page.setDefaultTimeout(10000)`
+  and no navigation timeout, and ran their own file beside other routing
+  files, but not nav-timeout.test.cjs. CI's cli job was red at
+  cfa7838ad6 and fe75e9dea1 (~1h) until decf35d977. The guards are the
+  files in test.yml's "GUI guards that need no browser" step; they take
+  under a second.
 - **A test never swaps time.Local** (11-12, 12-07, 12-08). On 12-07
   5216611303 made TestHistoryDaysInTheZoneSet wait for a leftover
   narrowWhenRead, and said the history code still reads time.Local, so
@@ -1882,6 +2049,15 @@ standards since 10-18, widened to a worktree and its logs. See
   the monotonic clock instead, red 4 DATA RACE with the swap injected
   on the old code and green on the new. The test itself still swaps
   time.Local.
+  - 12-08, the same evening: a third reader. At 78afec70b6 the test
+    raced provider's sweepStale timer (time.Now in staleArmLocked) on
+    ubuntu CI -race. 920c7a474c's body had named that very pair, "only
+    pre-existing testenv.Zone vs provider.staleArmLocked", and filed
+    nothing. 97ef2a9c92 gives the history's fallback zone a gateway
+    variable (systemZone), so the test swaps no time.Local at all; the
+    other 17 testenv.Zone callers stay on #4360. A race a body calls
+    pre-existing is checked against the open issue for its class, and
+    noted there, in the same commit.
 - **An edit to a file a cache is keyed by costs every user a rebuild**
   (11-27, 12-06, 12-08). On 12-08 570cf7fa7c, a 9,187-line perf commit,
   unrolled rowChunk's 38 string slots in request_page.go, a rowSource
@@ -2003,6 +2179,11 @@ each one.
 - **A fix reaches every sibling of the bug** (10-05, 10-06, 10-07). Seen
   six times on 10-05. On 10-07 cd8d64a9's sub2api balance URL was left out
   of the hint shown after a failed read.
+  On 12-09 a92ae5902c (#8278) gave TestCodexKeptSocketGoneWhileKeptIsLetGo
+  a second for a loaded runner's late pong and left its sibling
+  TestCodexSocketThinkingIsNotDead at 200ms. That one went red on macOS
+  CI at f6b8c4b240 until bffa0e1308. When a timing bound is widened,
+  grep the other tests that use the same fake for that bound.
 - **A change re-derives everything built on what it changes** (10-05,
   10-06, 10-07). On 10-07: click-scroll red since 5d871723, four GUI tests
   left red by page-only test runs, and ee2588c2's test race (3e38bd76).
@@ -2060,6 +2241,13 @@ each one.
     before its reply told it. Turns went past a 90% cap to 92-96% on
     ubuntu CI's race job (#9137). A caller that acts on "read again"
     asks whether the read failed.
+  - 12-10: 8eba3ccf41 moves one-computer sign-ins off in an export and
+    lists their tokens in plugin-auth.moved.json so nothing here spends
+    them. Both readers take a file that doesn't parse as an empty list.
+    host.js then lets the moved tokens through. readMoved has the next
+    move write the list over, so earlier moves are forgotten (#9744).
+    A guard list is read most strictly of all: on a parse failure, keep
+    the last good list, and fail the write.
 - **Nothing that can block runs under a lock its reader needs** (10-06,
   10-08, 10-11, 10-13). 7cba316b9's timer went red under -race
   (a2afc1828); a fake Codex appended from two goroutines (a75de4c21).
