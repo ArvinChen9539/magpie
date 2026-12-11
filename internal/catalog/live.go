@@ -1218,7 +1218,7 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 			m.Context = int(n)
 		} else if n, ok := r.Window.(float64); vercel && ok && n > 0 {
 			m.Context = int(n) // Vercel's context_window
-		} else if r.Owner == "llamacpp" && len(r.Meta) != 0 {
+		} else if len(r.Meta) != 0 {
 			var meta struct {
 				Context int `json:"n_ctx"`
 			}

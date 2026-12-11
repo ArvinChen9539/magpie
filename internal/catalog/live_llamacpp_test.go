@@ -24,8 +24,11 @@ func TestFetchLlamaCppMetadata(t *testing.T) {
 		{"training size only", `"owned_by":"llamacpp","meta":{"n_ctx_train":1048576}`, 0, nil, nil},
 		{"fractional size", `"owned_by":"llamacpp","meta":{"n_ctx":73728.5}`, 0, nil, nil},
 		{"malformed fields", `"owned_by":"llamacpp","meta":"bad","architecture":{"input_modalities":"image"}`, 0, nil, nil},
-		{"other server", `"owned_by":"other","meta":{"n_ctx":73728},"architecture":{"input_modalities":["image"]}`, 0, nil, nil},
-		{"odd owner", `"owned_by":["llamacpp"],"meta":{"n_ctx":73728}`, 0, nil, nil},
+		{"other server", `"owned_by":"other","meta":{"n_ctx":73728},"architecture":{"input_modalities":["image"]}`, 73728, nil, nil},
+		{"no owner", `"meta":{"n_ctx":262144}`, 262144, nil, nil},
+		{"odd owner", `"owned_by":["llamacpp"],"meta":{"n_ctx":73728}`, 73728, nil, nil},
+		{"nonpositive size", `"owned_by":"basalt","meta":{"n_ctx":-1}`, 0, nil, nil},
+		{"overflowing size", `"meta":{"n_ctx":9223372036854775808}`, 0, nil, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

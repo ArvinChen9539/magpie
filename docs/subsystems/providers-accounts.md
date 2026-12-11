@@ -225,13 +225,14 @@ The provider editor's Test models, a model's right-click Test and `magpie provid
 For a key provider, Test, Test models and Detect ask Chat, Responses and Messages streamed by default, as the gateway's real requests are. A provider set to Advanced › Routing › Streaming off has those probe bodies kept whole, and a stream-required refusal does not override that setting. Signed-in accounts keep their own clients' streaming choice, while Gemini's probe keeps its `generateContent` endpoint. `TestProviderTestFollowsStreamOff`, `TestProviderTestAsClientFollowsStreamOff` and `TestProbeStreamsUnlessHeldWhole` cover this (#8324).
 
 On a model-list refresh, [the catalog reader](../../internal/catalog/live.go)
-recognizes llama-server rows by `owned_by: "llamacpp"`, including when the
-server was added as a custom provider. It fills a missing window from
-`meta.n_ctx`, the running window per slot, and missing modalities from
-`architecture.input_modalities` and `architecture.output_modalities`.
-The training window (`meta.n_ctx_train`) is separate. An unloaded model
-with no runtime window keeps its window unknown. Explicit list fields and
-user overrides take precedence. Model routing categories still come from
+uses a positive integer `meta.n_ctx` as the served context window when
+explicit context fields are absent. llama-server reports its per-slot window
+there and Basalt v0.7.2 reports its served window there. Missing or invalid
+runtime metadata leaves the catalog fallback in effect. The training window
+(`meta.n_ctx_train`) is separate. Explicit list fields and user overrides
+take precedence. Rows with `owned_by: "llamacpp"` also fill missing
+modalities from `architecture.input_modalities` and
+`architecture.output_modalities`. Model routing categories come from
 their existing discovery paths.
 
 ## Remote magpie
