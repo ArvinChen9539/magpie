@@ -130,3 +130,161 @@ func TestHostOnUnstartableBunSaysWhy(t *testing.T) {
 		t.Fatalf("Providers on a bun stopped by SIGILL: %v", err)
 	}
 }
+
+func init() {
+	switch os.Getenv("MAGPIE_TEST_BUN_STARTUP") {
+	case "host exit":
+		if len(os.Args) == 2 && os.Args[1] == "--version" {
+			fmt.Println(BunVersion)
+			os.Exit(0)
+		}
+		code := uint32(statusIllegalInstruction)
+		os.Exit(int(code))
+	case "loader":
+		fmt.Fprint(os.Stderr, alpineLoader)
+		os.Exit(127)
+	case "broken":
+		os.Exit(3)
+	case "ok":
+		fmt.Println(BunVersion)
+		os.Exit(0)
+	case "hang":
+		if len(os.Args) != 2 || os.Args[1] != "--version" {
+			os.Exit(2)
+		}
+		time.Sleep(time.Hour)
+		os.Exit(3)
+	case "illegal instruction":
+		if len(os.Args) != 2 || os.Args[1] != "--version" {
+			os.Exit(2)
+		}
+		code := uint32(statusIllegalInstruction)
+		os.Exit(int(code))
+	}
+}
+
+func startupProgram(t *testing.T) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), bunExe())
+	data, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestBunStartupBudgetAndCache(t *testing.T) {
+	bun := startupProgram(t)
+	t.Setenv("MAGPIE_TEST_BUN_STARTUP", "broken")
+	short, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	if err := checkHostBun(short, bun); err != nil {
+		t.Errorf("short request paid for a probe: %v", err)
+	}
+	cancel()
+	if err := checkHostBun(short, bun); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled request: %v", err)
+	}
+	if err := checkHostBun(t.Context(), bun); err == nil {
+		t.Fatal("skipping a probe counted as success")
+	}
+	t.Setenv("MAGPIE_TEST_BUN_STARTUP", "ok")
+	if err := checkHostBun(t.Context(), bun); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MAGPIE_TEST_BUN_STARTUP", "broken")
+	if err := checkHostBun(t.Context(), bun); err != nil {
+		t.Fatalf("unchanged Bun was probed again: %v", err)
+	}
+	changed := time.Now().Add(time.Hour)
+	if err := os.Chtimes(bun, changed, changed); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkHostBun(t.Context(), bun); err == nil {
+		t.Fatal("changed Bun was not probed")
+	}
+}
+
+func TestBunStartupKeepsHostExit(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("requires a Windows process exit status")
+	}
+	t.Cleanup(Settle)
+	t.Setenv("MAGPIE_BUN", startupProgram(t))
+	t.Setenv("MAGPIE_TEST_BUN_STARTUP", "host exit")
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	_, err := start(ctx)
+	var exit *exec.ExitError
+	var diagnosis *BunUnstartableError
+	if !errors.As(err, &diagnosis) || diagnosis.Why != "cpu" || !errors.As(err, &exit) || uint32(exit.ExitCode()) != statusIllegalInstruction {
+		t.Fatalf("lost the original host exit: %v", err)
+	}
+}
+
+func TestBunStartupFallbackAndLoader(t *testing.T) {
+	bun := startupProgram(t)
+	t.Setenv("MAGPIE_TEST_BUN_STARTUP", "loader")
+	_, crashed, err := startOn(t.Context(), bun)
+	if crashed || err == nil || !strings.Contains(err.Error(), "apk add libstdc++ libgcc") {
+		t.Fatalf("loader failure: crashed=%v, %v", crashed, err)
+	}
+	t.Setenv("MAGPIE_TEST_BUN_STARTUP", "broken")
+	_, crashed, err = startOn(t.Context(), bun)
+	if !crashed || err == nil || !strings.Contains(err.Error(), "exit status 3") {
+		t.Fatalf("an ordinary exit must allow fallback: crashed=%v, %v", crashed, err)
+	}
+}
+
+func TestBunStartupProbeTimeoutNeedsCPUEvidence(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MAGPIE_TEST_BUN_STARTUP", "hang")
+	for _, missingSSE42 := range []bool{false, true} {
+		err := probeBun(context.Background(), self, 2*time.Second, missingSSE42)
+		var unstartable *BunUnstartableError
+		if errors.As(err, &unstartable) != missingSSE42 || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "--version") {
+			t.Fatalf("startup probe with missing SSE4.2=%t: %v", missingSSE42, err)
+		}
+		if missingSSE42 && unstartable.Why != "cpu" {
+			t.Fatalf("startup probe with missing SSE4.2: %+v", unstartable)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var unstartable *BunUnstartableError
+	if err := probeBun(ctx, self, time.Minute, true); !errors.Is(err, context.Canceled) || errors.As(err, &unstartable) {
+		t.Fatalf("cancelled startup probe: %v", err)
+	}
+	t.Setenv("MAGPIE_TEST_BUN_STARTUP", "ok")
+	if err := probeBun(context.Background(), self, 10*time.Second, true); err != nil {
+		t.Fatalf("a Bun that answers --version is usable: %v", err)
+	}
+}
+
+func TestBunStartupWindowsExitBeforeHost(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("requires a Windows process exit status")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MAGPIE_BUN", self)
+	t.Setenv("MAGPIE_TEST_BUN_STARTUP", "illegal instruction")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err = start(ctx)
+	var unstartable *BunUnstartableError
+	if !errors.As(err, &unstartable) || unstartable.Why != "cpu" || unstartable.Bun != self {
+		t.Fatalf("starting Bun with STATUS_ILLEGAL_INSTRUCTION: %v", err)
+	}
+}

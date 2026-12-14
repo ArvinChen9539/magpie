@@ -503,6 +503,21 @@ remembering its layer (`Source`):
 
 ## Failure and compatibility
 
+- Before running the community plugin host, magpie gives `bun --version`
+  up to 10 seconds. A caller with less time left goes straight to host
+  initialization; cancellation still stops the probe. Within this process,
+  restarts reuse successful checks for up to two absolute paths (current
+  and fallback) while file identity, size and modification time match.
+  A normal nonzero probe exit can trigger fallback to the previous Bun;
+  a missing loader or library does not mark the release bad.
+  The probe reports loader errors and known Windows or
+  illegal-instruction exits. A probe timeout reports a CPU incompatibility
+  only when the managed x64 Bun needs SSE4.2 and the process cannot see that
+  instruction set. Other probe timeouts report a failed startup check. A
+  `MAGPIE_BUN` override can use a custom build, so its timeout alone carries
+  no CPU diagnosis. The host also checks known process exit statuses when
+  initialization fails. See [`bun.go`](../../internal/plugin/bun.go) and
+  [`host.go`](../../internal/plugin/host.go).
 - A plugins.yml that can't be read or doesn't parse, or names another
   preset, is an error, never an empty file. `Refresh` returns it and leaves
   the runtime as it was; before the first good read every plugin is on, as
@@ -528,6 +543,9 @@ remembering its layer (`Source`):
   plugins.yml.
 
 ## Verification
+
+- `go test ./internal/plugin -run 'TestBunStartup|TestWontLoad|TestHostOn|TestCantStart|TestMissingLibs|TestHostFallsBack|TestRefreshDeadline'`.
+  Run on both Windows (NTSTATUS) and Linux (missing interpreter and SIGILL).
 
 - `go test ./internal/pluginrt/` (`TestReconcile`, `TestCompatible`,
   `TestPluginsImportOnlyCore`, `TestCompose`, `TestSettleAndSet`,
