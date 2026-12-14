@@ -198,6 +198,7 @@ type piCallLine struct {
 	Usage     *piUsage `json:"usage"`
 	Message   *struct {
 		Role       string        `json:"role"`
+		ResponseID string        `json:"responseId"`
 		Provider   string        `json:"provider"`
 		Model      string        `json:"model"`
 		Usage      *piUsage      `json:"usage"`
@@ -256,6 +257,9 @@ func readPiCallLine(st *callFile, b []byte) {
 	case "session":
 		if !p.Header {
 			p.Header, p.Cwd = true, l.Cwd
+			if st.gatewayUsage && l.ID != "" {
+				st.Session = l.ID
+			}
 			if l.Parent != "" {
 				p.Since, _ = time.Parse(time.RFC3339Nano, l.Timestamp)
 			}
@@ -307,7 +311,7 @@ func piCall(st *callFile, agent string, l piCallLine, provider, model string) (C
 	default:
 		return Call{}, false
 	}
-	if u == nil || model == "" || piGatewayCall(st, agent, provider, model) {
+	if u == nil || model == "" || !st.gatewayUsage && piGatewayCall(st, agent, provider, model) {
 		return Call{}, false
 	}
 	if u.Input < 0 || u.Output < 0 || u.CacheRead < 0 || u.CacheWrite < 0 {
@@ -330,6 +334,9 @@ func piCall(st *callFile, agent string, l piCallLine, provider, model string) (C
 	}
 	if c.Tokens.zero() {
 		return Call{}, false
+	}
+	if st.gatewayUsage && l.Message != nil && l.Message.Role == "assistant" {
+		c.ResponseID = l.Message.ResponseID
 	}
 	if l.ID != "" {
 		c.Msg = st.str(agent + ":" + l.ID + ":" + l.Timestamp)

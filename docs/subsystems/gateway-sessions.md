@@ -28,6 +28,21 @@ asked for two minutes or the app's page has gone away (`letGoStats`,
 kept for the life of the process, and the start's warm-up builds it, so an
 idle app held it too: ~90 MB of a 140 MB idle heap over 250k calls in 17k
 gateway sessions (`TestForgetGatewaySessionsLetsGo`, `TestIdleStatsLetGo`).
+In the Sessions UI and CLI, a native call can use its gateway record's
+served model, token counts and cost when the session and a unique response
+or request ID agree. Claude's logs can match either ID. Codex and Pi-family logs
+match by response ID. The native session still supplies its title, folder
+and other metadata, and distinct local calls keep their own usage. Where
+the IDs are missing, duplicated or disagree, the native count still
+stands (`TestSessionsReplaceCorrelatedGatewayUsage`, #9253).
+
+Codex also sends background calls outside the transcript. Memory, description,
+title and prediction calls from the gateway count on the day they ran in the
+matching local thread, even on a day with no local messages. A matched call
+is replaced once. Ambiguous thread files or repeated gateway identifiers
+prevent an addition. Without a call ID each such ledger row stands on its own.
+Unmatched ordinary requests are left out because a local token count may
+already include them (`TestSessionsCodexBackgroundUsage`).
 
 WorkBuddy and CodeBuddy Code name their conversation in `X-Conversation-ID`.
 The gateway reads it as a native session header, after the existing native

@@ -72,9 +72,10 @@ type Call struct {
 // callFile is what one file's read has come to: the calls found in it, and
 // what it takes to read on from off.
 type callFile struct {
-	Claude      *claudeUsageState
-	ContentHash digest
-	dirty       map[int]bool
+	gatewayUsage bool
+	Claude       *claudeUsageState
+	ContentHash  digest
+	dirty        map[int]bool
 	// readSize is the size of the file being read (prepareCalls), for
 	// growCalls
 	readSize int64
