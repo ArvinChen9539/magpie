@@ -40,6 +40,7 @@ var openCodeDesktop = desktopApp{
 	onLinux: &linuxApp{dirs: []string{"/opt/OpenCode"}, exe: "ai.opencode", name: "OpenCode", scheme: "opencode"},
 	more: []desktopApp{
 		{win: filepath.Join("@opencodedesktop", "OpenCode.exe")},
+		{win: filepath.Join("@opencode-aidesktop", "OpenCode.exe")},
 		{id: "ai.opencode.desktop.beta", names: []string{"OpenCode Beta.app"},
 			win: filepath.Join("ai.opencode.desktop.beta", "OpenCode Beta.exe"), guid: "2e1ed2cc-b17a-5964-94e2-e2fb97abadd2",
 			onLinux: &linuxApp{dirs: []string{"/opt/OpenCode Beta"}, exe: "ai.opencode.desktop.beta", name: "OpenCode Beta", scheme: "opencode"}},

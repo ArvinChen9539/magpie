@@ -80,6 +80,13 @@ func TestCodexStoreAppWritesTheCompactionThreshold(t *testing.T) {
 				return tc.says
 			}
 			t.Cleanup(func() { windowsStorePackages, windowsStorePackageRoot, runVersion = wasStore, wasRoot, wasRun })
+			wantBin := ""
+			if tc.layout != "" && !tc.unknownRoot {
+				wantBin = bin
+			}
+			if got := CodexStoreBin(); got != wantBin {
+				t.Fatalf("CodexStoreBin() = %q, want %q", got, wantBin)
+			}
 			setAsyncCompact(t, true, 70)
 			cx := codex(home)
 			route(t, cx, read)
