@@ -681,6 +681,7 @@ func (x *saidIndex) searchPick(ctx context.Context, needle string, pick saidPick
 		return out, err
 	}
 	x.mu.Lock()
+	not = indexedCallers(not, x.sessions)
 	var found, self []saidSession
 	for k := range keys {
 		if ss, ok := x.sessions[k]; ok && pick.has(ss.s) && Reads(ss.s.Agent) {

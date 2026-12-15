@@ -1,6 +1,10 @@
 package sessions
 
-import "strings"
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+)
 
 // A search an agent runs from inside a session finds that session too:
 // what it was just told is in it, so `magpie sessions search` gave the
@@ -11,8 +15,9 @@ import "strings"
 // Caller is a session that ran the search: its agent and the id the agent
 // gave its command.
 type Caller struct {
-	Agent string
-	ID    string
+	Agent  string
+	ID     string
+	agyIDs []string
 }
 
 // callerVars are the variables an agent puts in the environment of a
@@ -52,10 +57,54 @@ func CallersOf(getenv func(string) string) []Caller {
 			continue
 		}
 		for _, a := range v.agents {
+			if a == "agy" {
+				out = append(out, agyCaller(id, strings.TrimSpace(getenv("ANTIGRAVITY_APP_DATA_DIR"))))
+				continue
+			}
 			out = append(out, Caller{Agent: a, ID: id})
 		}
 	}
 	return out
+}
+
+func agyCaller(id, dir string) Caller {
+	caller := Caller{Agent: "agy", ID: id}
+	knownDir := filepath.IsAbs(dir)
+	for _, source := range agySources() {
+		if knownDir {
+			if sameDir(dir, source.dir) {
+				return Caller{Agent: "agy", ID: source.prefix + id}
+			}
+		} else if !slices.Contains(caller.agyIDs, source.prefix+id) {
+			caller.agyIDs = append(caller.agyIDs, source.prefix+id)
+		}
+	}
+	if knownDir {
+		caller.ID = ""
+	}
+	return caller
+}
+
+func indexedCallers(callers []Caller, sessions map[string]saidSession) []Caller {
+	resolved := slices.Clone(callers)
+	for index, caller := range callers {
+		if len(caller.agyIDs) == 0 {
+			continue
+		}
+		match := ""
+		for _, id := range caller.agyIDs {
+			if _, ok := sessions["agy:"+id]; !ok {
+				continue
+			}
+			if match != "" {
+				match = ""
+				break
+			}
+			match = id
+		}
+		resolved[index].ID = match
+	}
+	return resolved
 }
 
 // is: s is the caller's session, by its exact id. Hermes's ids begin

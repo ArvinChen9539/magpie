@@ -2049,6 +2049,13 @@ delete are unavailable because T3 Code manages the profile. `agySources`
 gives Sessions and Usage the same `t3-<path hash>-` prefix per store, so
 identical conversation IDs stay separate across `userdata`, `dev` and the
 CLI's own folder even after an index reload (`TestT3AgyProfilesKeepSeparateIdentities`).
+For `sessions search`, agy gives its command a bare `ANTIGRAVITY_CONVERSATION_ID`.
+`CallersOf` uses the store's prefix when `ANTIGRAVITY_APP_DATA_DIR` names a
+known absolute data directory. An unknown absolute directory excludes nothing.
+Without an absolute directory, `indexedCallers` excludes a conversation only
+when exactly one distinct ID across agy, Orca, T3 Code and Cindy is in the
+full search index, before filtering hits or applying the limit (#9437,
+`TestSearchAgyCaller`).
 T3 Code run in a WSL distro keeps its profiles under the distro's `~/.t3`,
 read with the distro's listing as call sources alone (`wslT3Agy`, entries marked
 `callsOnly`; tovelo on Discord, `TestWSLAgyCallsInT3Code`); a
