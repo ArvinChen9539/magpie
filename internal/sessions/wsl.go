@@ -137,8 +137,8 @@ func wslScan(h WSLHome) []file {
 // profile under the distro's ~/.t3 (t3AgyDirs): T3 Code run in WSL keeps
 // them there, and agy's requests go to Google, not through magpie
 // (tovelo on Discord: Antigravity in T3 Code in WSL Ubuntu wasn't on
-// Usage, a plain agy there was). They are call sources alone, as this
-// computer's are: a conversation of T3 Code's isn't resumed with agy.
+// Usage, a plain agy there was). The distro's T3 Code profiles are call
+// sources alone.
 // T3CODE_HOME set in the distro can't be read from Windows.
 func wslT3Agy(h WSLHome) []file {
 	base := filepath.Join(h.Home, ".t3")

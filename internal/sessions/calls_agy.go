@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -105,7 +106,7 @@ type agySource struct {
 // agySources are the folders whose conversations the Sessions page
 // lists: agy's own (AgyDir), each isolated account Cindy gives agy
 // (cindyAgyDirs) and each folder Orca runs agy in for its chats
-// (orcaAgyDirs). Cindy's and Orca's are read only: their account state
+// (orcaAgyDirs) and T3 Code's profiles. App stores are read only: their account state
 // belongs to the app, and agy's usual --conversation would open its own
 // folder. Cindy's are read only while Cindy's sessions are read too, as
 // what is in them is Cindy's (cindyRan), and their ids take a prefix of
@@ -122,7 +123,21 @@ func agySources() []agySource {
 	for _, d := range orcaAgyDirs() {
 		out = append(out, agySource{dir: d, shown: orcaAgyShown(d), readOnly: true})
 	}
+	for _, dir := range t3AgyDirs() {
+		out = append(out, agySource{dir: dir, prefix: t3AgyPrefix(dir), readOnly: true})
+	}
 	return out
+}
+
+func t3AgyPrefix(dir string) string {
+	name := filepath.Clean(dir)
+	if absolute, err := filepath.Abs(name); err == nil {
+		name = absolute
+	}
+	if runtime.GOOS == "windows" {
+		name = strings.ToLower(name)
+	}
+	return "t3-" + hashHead(name)[:16] + "-"
 }
 
 // agySessionDirs are the folders of agySources.
@@ -136,10 +151,9 @@ func agySessionDirs() []string {
 }
 
 // agyCallOnlyDirs are ACP folders outside the CLI's resumable sessions:
-// the default ACP server's folder (#8355) and each T3 Code profile's
+// the default ACP server's folder (#8355).
 func agyCallOnlyDirs() []string {
-	dirs := []string{filepath.Join(filepath.Dir(AgyDir()), "antigravity-acp")}
-	return append(dirs, t3AgyDirs()...)
+	return []string{filepath.Join(filepath.Dir(AgyDir()), "antigravity-acp")}
 }
 
 // agyDataDirs are the folders agy keeps conversations in on this computer:

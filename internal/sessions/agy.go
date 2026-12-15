@@ -230,8 +230,8 @@ func agyTranscripts(dir string) []file {
 
 // agyFiles are agy's conversations on this computer, each with its row of
 // conversation_summaries.db: rev is that row, so a title agy writes after
-// the transcript reads the conversation again, and only that one. Cindy's
-// isolated accounts and Orca's chats' folders (agySources) are listed read
+// the transcript reads the conversation again, and only that one. Cindy,
+// Orca and T3 Code folders (agySources) are listed read
 // only: agy's usual --conversation would open its own folder, not the one
 // the app kept.
 func agyFiles() []file {
@@ -244,7 +244,7 @@ func agyFiles() []file {
 		for j := range fs {
 			fs[j].readOnly = fs[j].readOnly || src.readOnly
 			if src.prefix != "" {
-				scopeCindyAgyFile(&fs[j], src.prefix)
+				scopeAgyFile(&fs[j], src.prefix)
 			}
 		}
 		out = append(out, fs...)
@@ -252,9 +252,9 @@ func agyFiles() []file {
 	return out
 }
 
-// scopeCindyAgyFile gives one isolated account's conversation and its
+// scopeAgyFile gives one isolated account's conversation and its
 // parent a prefix, while the id in agy's summaries stays bare.
-func scopeCindyAgyFile(f *file, prefix string) {
+func scopeAgyFile(f *file, prefix string) {
 	f.key = "agy:" + prefix + strings.TrimPrefix(f.key, "agy:")
 	m := f.w()
 	if m.sid != "" {
