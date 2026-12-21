@@ -710,7 +710,14 @@ ChatGPT sign-in, with `thread_source` `composer_predictions`. Each one reads
 the whole conversation again. `CodexPredictions` selects where they go: empty
 sends them as Codex asked, `off` answers `{"suggestion":null}` from magpie
 and sends nothing (`sentNowhere`, as title Off mode), and a model id sends
-them to that model. `codexPredictionsTo` and `codexPrediction` own this, at
+them to that model. For a Codex backend prediction on the requested route,
+`predictionRequest` checks the caller before any settings override can relax
+its model restrictions. Only for an unrestricted Codex caller, a ChatGPT
+account or a relay that takes Codex requests as sent gets the main turn's
+`spawn_agent` and Code Mode `exec` descriptions (#9418). A group uses the
+original group as the lead, checking each actual destination separately.
+Remote Magpie and routes that strip tools do not get this enrichment.
+`codexPredictionsTo` and `codexPrediction` own this, at
 the same two entrypoints. A model's answer reaches Codex only as the
 `{"suggestion": string|null}` object it asked for (`predictionJSON`): plain
 text is never taken as a suggestion, as Codex would put it in the user's

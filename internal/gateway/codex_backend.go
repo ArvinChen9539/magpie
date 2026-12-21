@@ -165,7 +165,7 @@ func (s *Server) codexBackend(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if to := codexPredictionsTo(r.Header, body, false, session); to != "" {
-				s.codexPrediction(w, r, body, to)
+				s.codexPrediction(w, predictionRequest(r, model, to), body, to)
 				return
 			}
 			// the app's prompt suggestions on the model set for them

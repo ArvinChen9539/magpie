@@ -303,6 +303,7 @@ const codexTitleTool = "set_thread_title"
 // one tool the turn keeps, "" for none: each try that isn't sent in
 // Codex's own shape is sent with no other (attempt, codexSideBody).
 type sideToolsKey struct{}
+type predictionLeadKey struct{}
 
 // withSideTools marks ctx as a side turn's that keeps the tool keep alone.
 func withSideTools(ctx context.Context, keep string) context.Context {
@@ -314,6 +315,36 @@ func withSideTools(ctx context.Context, keep string) context.Context {
 func sideTools(ctx context.Context) (keep string, ok bool) {
 	keep, ok = ctx.Value(sideToolsKey{}).(string)
 	return keep, ok
+}
+
+func predictionRequest(r *http.Request, lead, to string) *http.Request {
+	if lead != to || !fromCodex(r.Header) {
+		return r
+	}
+	if _, held := keyHolds(r); held {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), predictionLeadKey{}, lead))
+}
+
+func predictionTools(r *http.Request, p provider.Provider, model string, body []byte) []byte {
+	lead, ok := r.Context().Value(predictionLeadKey{}).(string)
+	if !ok || p.IsRemoteMagpie() {
+		return body
+	}
+	account := p.Account != nil && p.Account.Agent == "codex"
+	relay := p.Account == nil && p.CodexAsSent
+	if !account && !relay {
+		return body
+	}
+	if _, group := provider.GroupIDOf(lead); group {
+		if !inGroupTry(r.Context()) {
+			return body
+		}
+	} else if lead != p.ID+"/"+model {
+		return body
+	}
+	return spawnAgentModels(r, body, lead, true)
 }
 
 // sideToolsKept is whether a side turn's try to p goes with the tools

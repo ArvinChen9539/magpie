@@ -8102,6 +8102,8 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 		// Codex sent it (sideToolsKept)
 		if keep, side := sideTools(r.Context()); side && !sideToolsKept(p, r.Header, model) {
 			body = codexSideBody(body, keep)
+		} else if side {
+			body = predictionTools(r, p, model, body)
 		}
 	}
 	// Native ChatGPT accounts accept standalone tool outputs themselves

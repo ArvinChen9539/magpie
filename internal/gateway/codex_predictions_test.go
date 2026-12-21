@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
@@ -162,6 +163,140 @@ func TestCodexPredictionOnMagpie(t *testing.T) {
 				t.Fatalf("on magpie: %d %q, calls %d", rec.Code, rec.Body.String(), f.calls)
 			}
 		})
+	}
+}
+
+func TestCodexPredictionKeepsSameRelayTools(t *testing.T) {
+	upstream := &threadToolsUp{t: t, answer: func(bool) string {
+		return sse(`data: {"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"{\"suggestion\":\"Run it\"}","annotations":[]}]}],"usage":{"input_tokens":30,"output_tokens":4}}}`)
+	}}
+	sideUpstream(t, provider.Responses, upstream)
+	relay, err := provider.Find("fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	relay.CodexAsSent = true
+	if err := provider.Save(*relay); err != nil {
+		t.Fatal(err)
+	}
+	const tool = `{"type":"function","name":"spawn_agent","description":"Available model overrides: none.","parameters":{"type":"object","properties":{"model":{"type":"string"}}}}`
+	body := sideTurnBody(false, predictionSchema, tool)
+	server := New()
+	send := func(source string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, CodexPath+"/responses", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer chatgpt-token")
+		req.Header.Set("User-Agent", "codex_cli_rs/0.174.0")
+		if source != "" {
+			req.Header.Set("x-codex-turn-metadata", `{"thread_source":"`+source+`","forked_from_thread_id":"main-chat"}`)
+		}
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", source, rec.Code, rec.Body.String())
+		}
+	}
+	tools := func() string {
+		got, found, _ := topMember(upstream.last(), "tools")
+		if !found {
+			t.Fatal("the upstream has no tools")
+		}
+		return string(got)
+	}
+	send("")
+	want := tools()
+	if !strings.Contains(want, spawnMore) {
+		t.Fatalf("main turn has no added model choices: %s", want)
+	}
+	send("composer_predictions")
+	if got := tools(); got != want {
+		t.Fatalf("prediction tools = %s, main turn tools = %s", got, want)
+	}
+	relay.CodexAsSent = false
+	if err := provider.Save(*relay); err != nil {
+		t.Fatal(err)
+	}
+	send("composer_predictions")
+	if got := sideOffered(t, upstream.last()); len(got) != 0 {
+		t.Fatalf("ordinary relay's prediction offered tools %v", got)
+	}
+}
+
+func TestCodexPredictionToolScope(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, CodexPath+"/responses", nil)
+	request.Header.Set("User-Agent", "codex_cli_rs/0.174.0")
+	const lead = "group/predict"
+	limited := request.WithContext(access.WithIdentity(request.Context(), access.Identity{KeyID: "fixture", Models: []string{lead}}))
+	if predictionRequest(limited, lead, lead) != limited || predictionRequest(request, lead, "group/other") != request {
+		t.Fatal("restricted or redirected prediction opted into catalog enrichment")
+	}
+}
+
+func TestCodexPredictionGroupCodeMode(t *testing.T) {
+	type sent struct{ tools, cache, session, thread string }
+	requests := make(chan sent, 4)
+	codexUpstreamAt(t, func(writer http.ResponseWriter, request *http.Request) {
+		if !strings.HasSuffix(request.URL.Path, "/responses") {
+			http.NotFound(writer, request)
+			return
+		}
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		tools, _, _ := topMember(body, "tools")
+		cache, _, _ := topMember(body, "prompt_cache_key")
+		requests <- sent{string(tools), string(cache), request.Header.Get("session-id"), request.Header.Get("thread-id")}
+		writer.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(writer, sse(
+			`data: {"type":"response.created","response":{"id":"r1"}}`,
+			`data: {"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"{\"suggestion\":\"Run it\"}"}]}],"usage":{"input_tokens":30,"output_tokens":4}}}`))
+	})
+	if err := provider.SaveGroup(provider.Group{ID: "predict", Name: "predict", Members: []string{"codex/gpt-6.1-sol"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetCodexAgentsV1(true); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { provider.SetCodexAgentsV1(false) })
+	prefs := settings.Load()
+	prefs.CodexSubagentModel = "codex/gpt-6.1-sol"
+	if err := settings.Save(prefs); err != nil {
+		t.Fatal(err)
+	}
+	const code = `{"type":"custom","name":"exec","description":"Discover tools through ALL_TOOLS","format":{"type":"text"}}`
+	const spawn = `{"type":"function","name":"spawn_agent","description":"Available model overrides: none.","parameters":{"type":"object","properties":{"model":{"type":"string"}}}}`
+	body := strings.Replace(sideTurnBody(false, predictionSchema, code, spawn), `"fake/m1"`, `"group/predict","prompt_cache_key":"main-chat"`, 1)
+	server := New().Handler()
+	send := func(prediction bool) sent {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodPost, CodexPath+"/responses", strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer chatgpt-token")
+		request.Header.Set("User-Agent", "codex_cli_rs/0.174.0")
+		request.Header.Set("session_id", "main-chat")
+		if prediction {
+			request.Header.Set("x-codex-turn-metadata", `{"thread_source":"composer_predictions","forked_from_thread_id":"main-chat"}`)
+		}
+		recorder := httptest.NewRecorder()
+		server.ServeHTTP(recorder, request)
+		if recorder.Code != 200 {
+			t.Fatalf("prediction %v: %d %s", prediction, recorder.Code, recorder.Body.String())
+		}
+		select {
+		case got := <-requests:
+			return got
+		default:
+			t.Fatal("no ChatGPT request")
+			return sent{}
+		}
+	}
+	main, prediction := send(false), send(true)
+	if !strings.Contains(main.tools, "takes precedence") || !strings.Contains(main.tools, spawnMore) || main.cache != `"main-chat"` || main.session != "main-chat" || main.thread != "main-chat" {
+		t.Fatalf("missing main turn context: %+v", main)
+	}
+	if prediction != main {
+		t.Fatalf("prediction %+v, main %+v", prediction, main)
 	}
 }
 
