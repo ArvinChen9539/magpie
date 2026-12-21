@@ -7,7 +7,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { wheelTo } = require("./reader.cjs");
+const { reach, wheelTo } = require("./reader.cjs");
 
 const html = `<!doctype html><style>
   body { margin: 0 }
@@ -18,11 +18,11 @@ const html = `<!doctype html><style>
 <div id="out"><button id="go">Go</button></div>
 <main class="view" id="view-test"><div class="tall"></div><div id="spot"></div><div class="tall"></div></main>`;
 
-async function open(engine, t) {
+async function open(engine, t, content = html) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
-  await page.setContent(html);
+  await page.setContent(content);
   return page;
 }
 
@@ -51,6 +51,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(at.looked, true, "the control was read in no view first");
     assert.equal(at.view, "view-test");
     assert(at.scrolled > 0 && at.top >= at.vtop && at.bottom <= at.vbottom, `wheeled into sight: ${JSON.stringify(at)}`);
+  });
+
+  test(`${engine}: reach wheels the view past a list ending between pixel rows (#9409)`, async (t) => {
+    const page = await open(engine, t, `<!doctype html><style>
+      body { margin: 0 }
+      .view { height: 395.5px; overflow-y: auto }
+      #steps { height: 197.25px; overflow-y: auto; overscroll-behavior: contain }
+      #steps div { height: 600px }
+      button { display: block; margin-top: 220px; margin-bottom: 200px }
+    </style>
+    <main class="view" id="view-test"><div id="steps"><div></div></div><button>Go</button></main>`);
+    const go = page.locator("button");
+    await reach(page, go);
+    assert.equal(await page.locator("#steps").evaluate(steps => steps.scrollTop), 0);
+    assert(await go.evaluate(button => button.getBoundingClientRect().bottom <= button.closest(".view").getBoundingClientRect().bottom));
   });
 
   test(`${engine}: wheelTo names a control that is never in a view`, async (t) => {
